@@ -66,9 +66,9 @@ if (-not (Test-Server)) {
 }
 Write-Step "server is up"
 
-# ---- Her window, or the desktop pet if that was the last view used (desktop\main.js)
+# ---- The desktop pet if it is installed, else her window. desktop\main.js remembers the view used last
 $electron = Join-Path $root "desktop\node_modules\electron\dist\electron.exe"
-$view = try { (Get-Content (Join-Path $root "desktop\view.json") -Raw -ErrorAction Stop | ConvertFrom-Json).view } catch { "window" }
+$view = try { (Get-Content (Join-Path $root "desktop\view.json") -Raw -ErrorAction Stop | ConvertFrom-Json).view } catch { "pet" }
 if ($view -in "pet", "peek" -and (Test-Path $electron)) {
   Start-Process $electron -ArgumentList "`"$root\desktop`""     # already running? then this only makes her show herself
 } elseif ([Win]::Companion() -eq [IntPtr]::Zero) {

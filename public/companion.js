@@ -12,6 +12,7 @@
  *   c.asking(words)      what needs your OK; she gets more insistent until it is null
  *   c.note({ files, seconds })   a finished task; she holds the note up, then pins it to the wall. null takes it down
  *   c.discreet(true)     leave names out of the bubbles
+ *   c.greet()            someone clicked her: a wave and hearts
  *   c.sip()              a sip of coffee now (she also takes one by herself every half minute or so)
  *   c.wear("plum")       change clothes; see OUTFITS
  */
@@ -86,6 +87,7 @@ export function createCompanion(canvas, { outfit = "rose-hoodie",
   const stage = createStage(ctx, img, [...STATES, "sipping"], poses);
   let state = "idle", since = performance.now(), base = "idle", pending = null;
   let loud = 0, measured = -1e9, greeted = false, afterSpeech = null, speaking = false;
+  let side = "right";
   let raf = 0, lastStep = -1, sipFrom = null, nextSip = performance.now() + untilNextSip();
   let act = null, lastAct = null, actUntil = 0, mouth = 0, mouthAt = 0, blinkAt = 2000, hasPoses = false;
 
@@ -180,13 +182,13 @@ export function createCompanion(canvas, { outfit = "rose-hoodie",
   }
   function draw(now) {
     if (sipFrom !== null) {
-      stage.draw({ next: "sipping", frame: sipFrame(now), now, t: now - sipFrom, level: 0, still: false, scene, laptop: state === "working" });
+      stage.draw({ next: "sipping", frame: sipFrame(now), now, t: now - sipFrom, level: 0, still: false, scene, side, laptop: state === "working" });
       return;
     }
     const a = ANIMATIONS[state], t = now - since, still = reduce.matches;
     // Without a real voice level, talking gets a made-up one so she still moves like speech.
     const level = now - measured < 400 ? loud : a.mouth ? 0.35 + 0.35 * Math.abs(Math.sin(now / 170) * Math.sin(now / 610)) : state === "listening" ? 0.35 : 0;
-    const look = { note: done, words: words(now), level3: urgency(now), next: state, frame: still ? 0 : a.seq[Math.floor(t / a.ms) % a.seq.length], now, t, level, still, scene };
+    const look = { note: done, words: words(now), level3: urgency(now), next: state, frame: still ? 0 : a.seq[Math.floor(t / a.ms) % a.seq.length], now, t, level, still, scene, side };
     const hands = !still && hasPoses && (state === "working" || state === "reading") ? HANDS[look.words?.icon] : null;
     if (hands) {
       look.pose = POSES.indexOf(hands[0]); look.prop = hands[1] ?? null; look.laptop = state === "working" && hands[0] !== "write";
@@ -237,6 +239,10 @@ export function createCompanion(canvas, { outfit = "rose-hoodie",
     asking(w) { if (w && !wants) wantedAt = performance.now(); wants = w; },
     note(n) { done = n; },
     discreet(on) { hideNames = on; },
+    /** Which side of her the bubbles go: "right" or "left". */
+    facing(where) { side = where; },
+    /** Someone clicked her: a wave and a few hearts, unless she is in the middle of something. */
+    greet() { stage.hearts(performance.now()); if (state === "sleeping") { base = "idle"; set("idle"); } if (state === "idle") { act = "row:greeting"; actUntil = performance.now() + 1500; } },
     /** Try one gesture now: a name from POSES, or "row:<state>". For the preview. */
     act: (name, ms = 3000) => { act = name; actUntil = performance.now() + ms; },
     listen: (on) => set(on ? "listening" : "thinking"),

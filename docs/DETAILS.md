@@ -26,10 +26,10 @@ During a call, move the mouse over her for **Mute** and **End call**. Without a 
 
 `desktop/` is a small Electron app that shows her without her room:
 
-- **Pet**: she sits on the taskbar, above your other windows. Drag her anywhere, on any screen; she drops back onto the taskbar. Clicks beside her go through to what is behind.
+- **Pet**, the default: she sits on the taskbar, above your other windows. Drag her anywhere, on any screen; she drops back onto the taskbar. Click her for a wave. Her bubble goes to the side with more room, and clicks beside her go through to what is behind. She steps out while an app fills her screen, such as a video, game or presentation, so a question from Claude waits until you leave it.
 - **Peek**: she stays off the right edge of the main screen and leans in for calls, questions and finished tasks.
 
-Install it once with `npm install` in `desktop/` (about 370 MB). Start it with `npm start` there. Right-click her, or the tray icon, to switch views, change her size, or go back to the window. **Ctrl+Alt+T** opens the view you used last. In both views she hops, instead of coming up to the glass, when she has waited a while for your OK.
+Install it once with `npm install` in `desktop/` (about 370 MB). Start it with `npm start` there. Right-click her, or the tray icon, to switch views, change her size, have her start with Windows, or go back to the window. **Ctrl+Alt+T** opens the view you used last. Without Electron it opens the window. In both views she hops, instead of coming up to the glass, when she has waited a while for your OK.
 
 She follows two things:
 

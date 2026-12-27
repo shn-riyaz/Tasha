@@ -5,15 +5,16 @@
 <title>Tasha</title>
 <style>
   html, body { height:100%; margin:0; overflow:hidden; background:transparent; user-select:none }
-  /* The canvas is 176x99 of her pixels; the window shows x 40-176, y 0-87, so her arms rest on its lower edge. */
+  /* The canvas is 176x99 of her pixels. The window shows 136x87 of it: from x = 40 with her bubble on the right, or
+     from x = 0 with it on the left. Her arms rest on the lower edge. */
   #her { position:absolute; inset:0; transition:transform .42s cubic-bezier(.2,.9,.3,1.15) }
   body.away #her { transform:translateX(105%); transition:transform .35s ease-in }
   body.drop #her { animation:land .28s ease-out }
   @keyframes land { 40% { transform:scale(1.03,.95); } }
-  canvas { position:absolute; left:calc(var(--px) * -40); top:0; width:calc(var(--px) * 176); height:calc(var(--px) * 99); image-rendering:pixelated; transform-origin:50% 88%;
+  canvas { position:absolute; left:calc(var(--px) * var(--from,40) * -1); top:0; width:calc(var(--px) * 176); height:calc(var(--px) * 99); image-rendering:pixelated; transform-origin:50% 88%;
     filter:drop-shadow(1px 0 0 #2a1029) drop-shadow(-1px 0 0 #2a1029) drop-shadow(0 -1px 0 #2a1029) }
   #her { transform-origin:35% 100% }
-  .bar { position:absolute; left:calc(var(--px) * 48); bottom:6px; transform:translate(-50%,6px); display:flex; gap:6px; opacity:0; pointer-events:none; transition:opacity .15s, transform .15s }
+  .bar { position:absolute; left:calc(var(--px) * (88 - var(--from,40))); bottom:6px; transform:translate(-50%,6px); display:flex; gap:6px; opacity:0; pointer-events:none; transition:opacity .15s, transform .15s }
   body.over .bar { opacity:1; transform:translate(-50%,0); pointer-events:auto }
   .bar button, #muted, #note { font:600 12px/1 "Segoe UI",system-ui,sans-serif; color:#fff3e4; background:#4e2644; border:2px solid #fff3e4; padding:7px 9px; white-space:nowrap }
   .bar button { cursor:pointer } .bar button:hover { background:#6f3e48 } .bar button:disabled { opacity:.6 }

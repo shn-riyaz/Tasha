@@ -84,7 +84,7 @@ export function createStage(ctx, atlas, states, poses = null) {
   const lctx = layer.getContext("2d"), image = lctx.createImageData(WIDE, TALL);
   const body = { x: 0, vx: 0, y: 0, vy: 0, sway: 0, vSway: 0 };
   const step = { x: 0, y: 0, sway: 0, tip: 0, breath: 0, beat: 0, pencil: 0 };             // the same in whole pixels
-  let inRoom = true, say = null, sayAt = 0, paper = null, paperAt = 0, urgency = 0, amber = 0;
+  let inRoom = true, flipped = false, heartsAt = -1e9, say = null, sayAt = 0, paper = null, paperAt = 0, urgency = 0, amber = 0;
   let last = 0, state = null, picture = "", holding = false, changed = -1e9, loud = 0, dark = 0;
 
   const px = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), Math.max(0, Math.round(w)), Math.max(0, Math.round(h))); };
@@ -104,9 +104,10 @@ export function createStage(ctx, atlas, states, poses = null) {
     const cw = Math.round(w * k), ch = Math.round(h * k);
     if (cw < 5 || ch < 5) return false;
     y += h - ch;
+    if (flipped) ctx.translate(62 - 2 * x - w, 0);     // the same bubble, mirrored to her other side; what follows moves along
     px(x + 1, y - 1, cw - 2, ch + 2, INK); px(x - 1, y + 1, cw + 2, ch - 2, INK); px(x, y, cw, ch, INK);
     px(x + 1, y, cw - 2, ch, PAPER); px(x, y + 1, cw, ch - 2, PAPER);
-    px(x - 2, y + ch - 3, 2, 2, PAPER);
+    px(flipped ? x + w : x - 2, y + ch - 3, 2, 2, PAPER);
     return k > 0.9;
   };
 
@@ -277,6 +278,7 @@ export function createStage(ctx, atlas, states, poses = null) {
     const lines = [paper.files ? `${paper.files} FILE${paper.files === 1 ? "" : "S"}` : "ALL DONE", time], w = 37, h = 26, x = 69, k = pop(t, 320);
     const y = 22 - (1 - Math.min(1, k)) * 14;
     if (k < 0.15) return;
+    if (flipped) ctx.translate(62 - 2 * x - w, 0);
     px(x + 1, y + 1, w, h, "rgba(20,8,30,0.45)"); px(x, y, w, h, "#f3dfa8"); px(x, y + h - 1, w, 1, "#d8bd7c"); px(x + 17, y - 1, 3, 3, ROSE); px(x + 17, y - 1, 1, 1, PAPER);
     glyph("tick", x + 3, y + 3, "#3f8f66"); write("DONE", x + 13, y + 4, "#3f8f66"); lines.forEach((l, i) => write(l, x + 3, y + 12 + i * 6, INK));
   }
@@ -287,7 +289,7 @@ export function createStage(ctx, atlas, states, poses = null) {
       for (let i = 0; i < 4; i++) { const h = 1 + Math.round((0.1 + loud) * 5 * Math.abs(Math.sin(now / 150 + i * 1.3))); px(-13 + i * 3, 28 - h, 1, h * 2 + 1, PAPER); }
     },
     talking(t, now) {
-      for (let i = 0; i < 4; i++) { const h = 1 + Math.round(loud * 5 * Math.abs(Math.sin(now / 130 + i * 1.5))); px(66 + i * 3, 34 - h, 1, h * 2 + 1, PAPER); }
+      for (let i = 0; i < 4; i++) { const h = 1 + Math.round(loud * 5 * Math.abs(Math.sin(now / 130 + i * 1.5))); px(flipped ? -4 - i * 3 : 66 + i * 3, 34 - h, 1, h * 2 + 1, PAPER); }
     },
     thinking(t, now) {
       if (card(65, 24, 17, 9, pop(t))) for (let i = 0; i < 3; i++) px(68 + i * 5, 27.5 - Math.max(0, Math.sin(now / 260 - i * 0.9)) * 1.5, 2, 2, PLUM);
@@ -328,13 +330,14 @@ export function createStage(ctx, atlas, states, poses = null) {
   };
 
   return {
+    hearts(now) { heartsAt = now; },
     refresh() { pixels = null; },                      // the atlas image has changed
     /**
      * next: state. frame: atlas frame. pose: index into POSES, or -1 for the state's own atlas row; row: another
      * state's atlas row to borrow. eyes: 1 half closed, 2 closed, 3 glancing aside. mouth: 0 to 3.
      * scene: false leaves out the room, for use over another page.
      */
-    draw({ next, frame, now, t, level, still, scene, pose = -1, row = next, eyes = null, mouth = null, laptop = false, words = null, level3 = 0, prop = null, note = null }) {
+    draw({ next, frame, now, t, level, still, scene, side = "right", pose = -1, row = next, eyes = null, mouth = null, laptop = false, words = null, level3 = 0, prop = null, note = null }) {
       const read = (img) => {
         const cv = document.createElement("canvas"); cv.width = img.naturalWidth; cv.height = img.naturalHeight;
         const g = cv.getContext("2d"); g.drawImage(img, 0, 0); return g.getImageData(0, 0, cv.width, cv.height).data;
@@ -348,7 +351,7 @@ export function createStage(ctx, atlas, states, poses = null) {
       if (shown !== picture) { if (picture) { before.set(image.data); heads.before = heads.now; changed = now; } picture = shown; }
       if (words?.verb !== say?.verb || words?.what !== say?.what) { say = words; sayAt = now; }
       if (note !== paper) { paper = note; paperAt = now; }
-      urgency = level3; inRoom = scene;
+      urgency = level3; inRoom = scene; flipped = side === "left";
       state = next; holding = row === "sipping" && frame > 0;
       const dt = clamp((now - last) / 1000, 0, 0.05); last = now;
       loud += (level - loud) * (level > loud ? 0.3 : 0.1);
@@ -360,6 +363,10 @@ export function createStage(ctx, atlas, states, poses = null) {
       if (scene && room.naturalWidth) paintRoom(now, dt, still);
       paintHer({ frame, row: states.indexOf(row), pose, eyes, mouth, laptop, dissolve, prop, now }, scene);
       if (scene && dark > 0.01) { ctx.globalAlpha = dark * 0.5; px(0, 0, W, H, "#160a22"); ctx.globalAlpha = 1; }   // lights out
+      if (!still && now - heartsAt < 1500) for (let i = 0; i < 4; i++) {
+        const p = (now - heartsAt - i * 170) / 1000;
+        if (p > 0 && p < 1) { ctx.globalAlpha = Math.min(1, (1 - p) * 2.5); glyph("heart", SX + 6 + i * 14 + Math.sin(p * 6 + i) * 2, SY + 10 - p * 16 - (i % 2) * 4, i % 2 ? ROSE : "#f08ab4"); ctx.globalAlpha = 1; }
+      }
       ctx.save(); ctx.translate(SX, SY);
       if (!still) FX[state]?.(t, now);
       else if (say && FX[state]) FX[state](1e6, sayAt + 1e6);                                // words still appear, without motion

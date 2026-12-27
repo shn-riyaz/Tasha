@@ -28,6 +28,7 @@ const AUTOSTOP = process.env.COMPANION_AUTOSTOP === "1";   // started by the key
 
 const pages = new Set();
 let meter = null, meterOk = false, levels = { mic: 0, speaker: 0 };
+let full = null;                                          // a screen that some app fills completely
 let call = { on: false, muted: false }, controls = null, byWindows = false, micOpen = false;
 const send = (msg) => { for (const res of pages) res.write(`data: ${JSON.stringify(msg)}\n\n`); };
 const conductor = createConductor(send);
@@ -44,6 +45,8 @@ function startMeter() {
       if (line.trim() === "nomic") send({ problem: "Couldn't find the microphone to mute." }); else setCall({ ...call, muted: byWindows });
       return;
     }
+    const screen = /^full (none|(-?\d+) (-?\d+))$/.exec(line.trim());
+    if (screen) { send({ full: full = screen[2] ? { x: Number(screen[2]), y: Number(screen[3]) } : null }); return; }
     if (line.trim() === "ran") { conductor.allowed(performance.now()); return; }
     const m = /^([01]) ([\d.]+) ([\d.]+)$/.exec(line.trim());
     if (!m) return;
@@ -121,7 +124,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method !== "GET") { res.writeHead(405).end(); return; }
   if (url.pathname === "/events") {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
-    res.write(`data: ${JSON.stringify({ meter: meterOk, state: conductor.state, call, ...conductor.now })}\n\n`);
+    res.write(`data: ${JSON.stringify({ meter: meterOk, state: conductor.state, call, full, ...conductor.now })}\n\n`);
     pages.add(res);
     req.on("close", () => {
       pages.delete(res);

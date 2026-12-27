@@ -10,14 +10,18 @@ const fs = require("node:fs"), net = require("node:net"), path = require("node:p
 
 const PORT = Number(process.env.COMPANION_PORT ?? 5189), URL_BASE = `http://localhost:${PORT}`;
 const ROOT = path.join(__dirname, ".."), SAVED = path.join(__dirname, "view.json");
-const WIDE = 136, HIGH = 87;                               // her part of the picture, in her own pixels
+const WIDE = 136, HIGH = 87;                               // the part of the picture shown, in her own pixels
+const HER = { left: 60, middle: 88, right: 127 };         // where she is in the whole picture, 176 wide
+const FROM = { right: 40, left: 0 };                       // the first column shown, by the side her bubble is on
 const SIZES = { Small: 2, Medium: 3, Large: 4 };
 
 let win = null, tray = null, falling = null, dragging = null;
-let saved = { view: "pet", size: "Medium", x: null };
+let saved = { view: "pet", size: "Medium", at: null, y: 0 };                 // at: the middle of her, on screen
+let side = "right", hiddenFor = null;
 try { saved = { ...saved, ...JSON.parse(fs.readFileSync(SAVED, "utf8")) }; } catch { /* first run */ }
 if (!["pet", "peek"].includes(saved.view)) saved.view = "pet";
 if (!SIZES[saved.size]) saved.size = "Medium";
+const LOGIN = { path: process.execPath, args: [`"${__dirname}"`] };
 const save = () => fs.writeFile(SAVED, JSON.stringify(saved), () => { });
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -38,13 +42,19 @@ function measure(display) {
   const px = Math.max(1, Math.round(SIZES[saved.size] * display.scaleFactor)) / display.scaleFactor;
   return { px, width: Math.ceil(WIDE * px), height: Math.round(HIGH * px) };
 }
-const displayNow = () => (saved.view === "pet" && saved.x !== null ? screen.getDisplayNearestPoint({ x: saved.x + 60, y: saved.y ?? 0 }) : screen.getPrimaryDisplay());
+const displayNow = () => (saved.view === "pet" && saved.at !== null ? screen.getDisplayNearestPoint({ x: Math.round(saved.at), y: Math.round(saved.y) }) : screen.getPrimaryDisplay());
+/** Put her down at saved.at, fully on screen, with her bubble towards the middle of the screen. */
 function place() {
-  const display = displayNow(), area = display.workArea, { px, width, height } = measure(display);
-  const right = area.x + area.width - width;
-  const x = saved.view === "peek" ? right : Math.min(Math.max(saved.x ?? right - 40, area.x), right);
+  const display = displayNow(), area = display.workArea, { px, width, height } = measure(display), end = area.x + area.width;
+  let x = end - width;
+  side = "right";
+  if (saved.view === "pet") {
+    const at = Math.min(Math.max(saved.at ?? end - 60 * px, area.x + (HER.middle - HER.left) * px), end - (HER.right - HER.middle) * px);
+    side = at > area.x + area.width / 2 ? "left" : "right";
+    x = at - (HER.middle - FROM[side]) * px;
+  }
   win.setBounds({ x: Math.round(x), y: area.y + area.height - height, width, height });
-  tell("scale", px);
+  tell("scale", px); tell("side", side);
 }
 
 async function start() {
@@ -80,19 +90,29 @@ function menu() {
     { type: "separator" },
     { label: "Size", submenu: Object.keys(SIZES).map((label) => ({ label, type: "radio", checked: saved.size === label, click: () => { saved.size = label; save(); place(); } })) },
     { label: "Show or hide file names", click: () => tell("names") },
+    { label: "Start with Windows", type: "checkbox", checked: app.getLoginItemSettings(LOGIN).openAtLogin, click: (item) => app.setLoginItemSettings({ ...LOGIN, openAtLogin: item.checked }) },
     { type: "separator" },
     { label: "Close", click: () => app.quit() },
   ]);
 }
 
-ipcMain.on("ready", () => { place(); tell("peek", saved.view === "peek"); win.showInactive(); });
+ipcMain.on("ready", () => { place(); tell("peek", saved.view === "peek"); if (!hiddenFor) win.showInactive(); });
 ipcMain.on("solid", (_, on) => win.setIgnoreMouseEvents(!on, { forward: true }));
 ipcMain.on("menu", () => menu().popup({ window: win }));
 
+/** Some app fills a whole screen. If it is hers, she steps out until it is over. */
+ipcMain.on("full", (_, at) => {
+  const there = at && screen.getDisplayNearestPoint(screen.screenToDipPoint(at)), mine = screen.getDisplayMatching(win.getBounds());
+  hiddenFor = there && there.id === mine.id ? there.id : null;
+  if (hiddenFor) win.hide(); else if (!win.isVisible()) win.showInactive();
+});
+
 // ---------------------------------------------------------------- picking her up and setting her down
+let picked = 3;                                            // screen pixels per pixel of hers when she was picked up
 ipcMain.on("grab", () => {
   if (saved.view === "peek") return;
   clearInterval(falling); clearInterval(dragging);
+  picked = measure(screen.getDisplayMatching(win.getBounds())).px;
   const from = screen.getCursorScreenPoint(), [x, y] = win.getPosition(), { width, height } = win.getBounds();
   dragging = setInterval(() => {
     const p = screen.getCursorScreenPoint();
@@ -103,13 +123,13 @@ ipcMain.on("grab", () => {
 ipcMain.on("drop", () => {
   clearInterval(dragging); dragging = null;
   if (saved.view === "peek") return;
-  const b = win.getBounds(), area = screen.getDisplayNearestPoint({ x: b.x + 60, y: b.y + (b.height >> 1) }).workArea;
-  saved.x = b.x; saved.y = b.y;
-  const floor = area.y + area.height - b.height, x = Math.min(Math.max(b.x, area.x), area.x + area.width - b.width);
+  const b = win.getBounds(), at = b.x + (HER.middle - FROM[side]) * picked;
+  const area = screen.getDisplayNearestPoint({ x: Math.round(at), y: b.y + (b.height >> 1) }).workArea;
+  const floor = area.y + area.height - b.height, x = b.x;
   let y = Math.min(b.y, floor), speed = 0;
   falling = setInterval(() => {
     speed += 2.4; y = Math.min(floor, y + speed);
     win.setBounds({ x, y: Math.round(y), width: b.width, height: b.height });
-    if (y >= floor) { clearInterval(falling); saved.x = x; saved.y = floor; save(); place(); tell("landed"); }
+    if (y >= floor) { clearInterval(falling); saved.at = at; saved.y = floor; save(); place(); tell("landed"); }
   }, 16);
 });

@@ -2,6 +2,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("tasha", {
   grab: () => ipcRenderer.send("grab"), drop: () => ipcRenderer.send("drop"), menu: () => ipcRenderer.send("menu"),
+  full: (at) => ipcRenderer.send("full", at && Number.isFinite(at.x) && Number.isFinite(at.y) ? { x: at.x, y: at.y } : null),
   solid: (on) => ipcRenderer.send("solid", on === true),
   on: (tell) => { ipcRenderer.on("tell", (_, what, value) => tell(what, value)); ipcRenderer.send("ready"); },
 });

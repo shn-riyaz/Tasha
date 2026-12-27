@@ -123,6 +123,39 @@ public static class AudioMeter
         return found;
     }
 
+    [StructLayout(LayoutKind.Sequential)] struct Rect { public int L, T, R, B; }
+    [StructLayout(LayoutKind.Sequential)] struct Monitor { public int Size; public Rect All, Work; public uint Flags; }
+    [DllImport("user32")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32")] static extern bool GetWindowRect(IntPtr h, out Rect r);
+    [DllImport("user32")] static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
+    [DllImport("user32")] static extern bool GetMonitorInfo(IntPtr m, ref Monitor i);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+    [DllImport("user32")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr v);
+
+    [DllImport("user32")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32")] static extern bool IsIconic(IntPtr h);
+
+    /// Does this window cover its screen exactly? A maximised one does not: it stops at the taskbar or sticks out a little.
+    static bool Fills(IntPtr h, out Monitor m)
+    {
+        m = new Monitor(); m.Size = Marshal.SizeOf(typeof(Monitor)); Rect r;
+        return h != IntPtr.Zero && IsWindowVisible(h) && !IsIconic(h) && GetWindowRect(h, out r) && GetMonitorInfo(MonitorFromWindow(h, 2), ref m)
+            && Math.Abs(r.L - m.All.L) <= 2 && Math.Abs(r.T - m.All.T) <= 2 && Math.Abs(r.R - m.All.R) <= 2 && Math.Abs(r.B - m.All.B) <= 2;      // scaling rounds
+    }
+
+    static IntPtr filling;
+    /// "x y" of the screen some app fills completely (a video, game or presentation), or "none". It still counts while
+    /// you work on another screen, until another window comes to the front on that one.
+    static string FullScreen()
+    {
+        var front = GetForegroundWindow(); var name = new System.Text.StringBuilder(64); Monitor m, other;
+        GetClassName(front, name, 64); var n = name.ToString();
+        bool desktop = n == "Progman" || n == "WorkerW" || n.StartsWith("Shell_") || n.StartsWith("XamlExplorerHost");
+        if (!desktop && Fills(front, out m)) filling = front;
+        else if (filling != IntPtr.Zero && (!Fills(filling, out other) || (!desktop && MonitorFromWindow(front, 2) == MonitorFromWindow(filling, 2)))) filling = IntPtr.Zero;
+        return Fills(filling, out m) ? (m.All.L + 10) + " " + (m.All.T + 10) : "none";
+    }
+
     static volatile string order;
     static volatile bool closing;
     static void Listen() { string line; while ((line = Console.In.ReadLine()) != null) order = line.Trim(); closing = true; }
@@ -138,12 +171,14 @@ public static class AudioMeter
     {
         var sessions = new List<Session>();
         uint watched = 0; HashSet<uint> before = null; bool muted = false, fresh = true; int shut = 0;
+        string full = "none"; try { SetThreadDpiAwarenessContext((IntPtr)(-4)); } catch (EntryPointNotFoundException) { }       // real pixels on scaled screens
         new Thread(Listen) { IsBackground = true }.Start();
         for (int tick = 0; ; tick++)
         {
             if (tick % 20 == 0) sessions = Find(app);              // look for new audio streams once a second
             if (fresh && sessions.Exists(s => s.Mic)) { fresh = false; SetMic(sessions, false); }      // left over from a crash
             if (closing) { if (muted) SetMic(sessions, false); return; }
+            if (tick % 14 == 0) { var f = FullScreen(); if (f != full) Console.Out.WriteLine("full " + (full = f)); }
             var now = order; order = null;
             if (now == "mute" || now == "unmute")
             {
