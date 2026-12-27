@@ -5,13 +5,16 @@
  * Her sprite is not just pasted in. Each picture is put together from solid pieces that move by whole pixels:
  * body, then head, with two bands of hair tips that trail behind it. The seams between pieces never move, and
  * a piece only steps once it is well past the halfway point, so nothing shimmers or crawls through her face.
- * The lamp and the window light the two sides of her. Poses change on a blink and a small dip of the head.
+ * The lamp and the window light the two sides of her. One pose dissolves into the next
+ * through a dither pattern; her head holds still for it, so only what really changes dissolves, never her face.
  * The room stays calm on purpose: only rain, steam, the lamp and a few city lights move.
  */
 export const W = 176, H = 99;
 const CELL = 64, TALL = 80, DESK = 72;                 // a sprite is 64x80; from row 72 down it lies on the desk
 const WIDE = 80, OX = 8;                               // she is drawn 80 wide, as gestures reach 8 pixels past the sprite
 const SX = 56, SY = 81 - DESK;                         // the desk's back edge is at y = 81
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
+const DISSOLVE = 260;                                  // ms from one pose to the next
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const rand = (n) => { const s = Math.sin(n * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s); };
 const pop = (t, ms = 260) => { const k = clamp(t / ms) - 1; return 1 + 2 * k * k * k + k * k; };          // eases in with a tiny overshoot
@@ -53,7 +56,8 @@ export function createStage(ctx, atlas, states, poses = null) {
   room.src = new URL("./sprites/room.png", import.meta.url).href;
   let pixels = null, extra = null, extraWide = 0;     // the atlas and the poses sheet, readable
   const masks = new Map();                             // which pixels of a picture are her head
-  const cell = new Uint8ClampedArray(WIDE * TALL * 4);
+  const cell = new Uint8ClampedArray(WIDE * TALL * 4), before = new Uint8ClampedArray(WIDE * TALL * 4);
+  const heads = { now: null, before: null };           // where her upright head is in both pictures, or null
   const layer = document.createElement("canvas"); layer.width = WIDE; layer.height = TALL;
   const lctx = layer.getContext("2d"), image = lctx.createImageData(WIDE, TALL);
   const body = { x: 0, vx: 0, y: 0, vy: 0, sway: 0, vSway: 0 };
@@ -151,13 +155,14 @@ export function createStage(ctx, atlas, states, poses = null) {
       : (x, y) => (x < OX || x >= OX + CELL || y < 0 || y >= TALL ? -1 : ((row * TALL + y) * aw + frame * CELL + x - OX) * 4);
     const upright = own ? !OWN_FACE.has(POSES[pose]) : !TILTED.has(states[row]);
     const mask = headMask(own ? `p${pose}` : `${row}/${frame}`, at, source, upright);
+    heads.now = upright ? mask : null;
     const isHead = (x, y) => x >= 0 && x < WIDE && y >= 0 && y < TALL && mask[y * WIDE + x];
     // Swapped-in eyes and mouths come from the idle and talking rows; they never cover a hand.
     const name = own ? POSES[pose] : "", beats = BEATS.has(name) ? step.beat : 0, writes = name === "write" ? step.pencil : 0;
     const patch = (sx, y) => {
       if (!upright) return -1;
       const col = eyes !== null && y >= 28 && y < 41 && sx >= 21 && sx < 50 ? [0, eyes] : mouth !== null && y >= 41 && y < 48 && sx >= 29 && sx < 45 ? [states.indexOf("talking"), mouth] : null;
-      if (!col) return -1;
+      if (!col) return !own && states[row] === "explaining" && y >= 28 && y < 48 && sx >= 21 && sx < 51 ? (y * aw + sx) * 4 : -1;   // same face as at rest
       const s = at(sx + OX, y), b = (y * aw + sx) * 4;
       if (own && Math.abs(source[s] - pixels[b]) + Math.abs(source[s + 1] - pixels[b + 1]) + Math.abs(source[s + 2] - pixels[b + 2]) > 230) return -1;
       return ((col[0] * TALL + y) * aw + col[1] * CELL + sx) * 4;
@@ -197,7 +202,14 @@ export function createStage(ctx, atlas, states, poses = null) {
   }
   function paintHer(look, scene) {
     shade(look);
-    image.data.set(cell);
+    const k = look.dissolve, out = image.data;
+    if (k >= 1) out.set(cell);
+    else for (let i = 0; i < WIDE * TALL; i++) {
+      const x = i % WIDE, y = (i / WIDE) | 0, h = (y - step.y) * WIDE + x - step.x;
+      const solid = heads.now?.[h] && heads.before?.[h];       // the same head in both pictures: no dissolving
+      const from = !solid && BAYER[(y & 3) * 4 + (x & 3)] > k ? before : cell, o = i * 4;
+      out[o] = from[o]; out[o + 1] = from[o + 1]; out[o + 2] = from[o + 2]; out[o + 3] = from[o + 3];
+    }
     lctx.putImageData(image, 0, 0);
     if (scene) {
       ctx.fillStyle = "rgba(42,16,41,0.35)"; ctx.fillRect(SX + 10, SY + 76, 44, 3);          // her shadow on the desk
@@ -261,17 +273,17 @@ export function createStage(ctx, atlas, states, poses = null) {
         extra = poses?.complete && poses.naturalWidth ? read(poses) : null; extraWide = poses?.naturalWidth ?? 0;
       }
       const shown = pose >= 0 && extra ? `p${pose}` : FOLDED.has(row) ? "folded" : row === "sipping" ? `sip${frame}` : row;
-      if (shown !== picture) { if (picture) { changed = now; body.vy += 30; } picture = shown; }
+      if (shown !== picture) { if (picture) { before.set(image.data); heads.before = heads.now; changed = now; } picture = shown; }
       state = next; holding = row === "sipping" && frame > 0;
       const dt = clamp((now - last) / 1000, 0, 0.05); last = now;
       loud += (level - loud) * (level > loud ? 0.3 : 0.1);
       for (let i = 0; i < 3; i++) move(dt / 3, now, t, still);
-      settle(now, still);
-      if (!still && now - changed < 130 && row !== "sipping") eyes = 2;                       // the blink that hides the change
-      else if (state === "listening" && body.y > 2) eyes = 2;                                // eyes close as she nods
+      const dissolve = still ? 1 : clamp((now - changed) / DISSOLVE);
+      if (dissolve >= 1) settle(now, still);                                                 // hold still while dissolving
+      if (state === "listening" && body.y > 2) eyes = 2;                                // eyes close as she nods
       ctx.clearRect(0, 0, W, H);
       if (scene && room.naturalWidth) paintRoom(now, dt, still);
-      paintHer({ frame, row: states.indexOf(row), pose, eyes, mouth, laptop }, scene);
+      paintHer({ frame, row: states.indexOf(row), pose, eyes, mouth, laptop, dissolve }, scene);
       if (scene && dark > 0.01) { ctx.globalAlpha = dark * 0.5; px(0, 0, W, H, "#160a22"); ctx.globalAlpha = 1; }   // lights out
       if (!still) { ctx.save(); ctx.translate(SX, SY); FX[state]?.(t, now); ctx.restore(); }
     },

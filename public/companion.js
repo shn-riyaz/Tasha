@@ -168,6 +168,7 @@ export function createCompanion(canvas, { outfit = "rose-hoodie",
     const look = { next: state, frame: still ? 0 : a.seq[Math.floor(t / a.ms) % a.seq.length], now, t, level, still, scene };
     if (!still) {
       if (a.mouth) { look.frame = 0; look.mouth = mouthShape(now); look.eyes = blinking(now) ? 2 : null; }
+      if (state === "talking" && !act) look.row = "idle";     // the very face the gestures use, so nothing flickers
       if (act?.startsWith("row:")) { look.row = act.slice(4); look.frame = 0; }
       else if (act) {
         look.pose = POSES.indexOf(act);
