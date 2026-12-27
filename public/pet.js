@@ -60,7 +60,7 @@ addEventListener("tasha", ({ detail: m }) => { if ("full" in m) pet.full(m.full)
 addEventListener("tasha-status", ({ detail }) => pet.status(detail));
 
 function landed() {
-  if (shakes > 5 || screenY - dropped > 350) window.companion?.react("dizzy", 2800); else window.companion?.react(null);
+  if (shakes > 5 || screenY - dropped > 350) window.companion?.react("dizzy", 3400); else window.companion?.react(null);
   shakes = 0;
 }
 

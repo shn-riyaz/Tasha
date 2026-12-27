@@ -302,7 +302,7 @@ export function createCompanion(canvas, { outfit = "rose-hoodie",
       if (state === "sleeping") { base = "idle"; set("idle"); return; }
       stage.hearts(now);
       if (["asking", "listening", "talking"].includes(state)) return;
-      if (pats >= 6) { react("dizzy", 2600); pats = 0; }
+      if (pats >= 6) { react("dizzy", 3400); pats = 0; }
       else if (pats >= 2) react("shy", 2000);
       else if (state === "idle") { if (hasPoses && Math.random() < 0.4) perform("love", now, 1900); else perform("row:greeting", now, 1500); }
     },

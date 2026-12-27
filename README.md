@@ -2,7 +2,7 @@
 
 <p align="center">A pixel art companion who acts out your voice calls with Claude.</p>
 
-<p align="center"><img src="docs/pet.gif" width="720" alt="Tasha sitting on the taskbar beside a code editor. She says what Claude is doing, asks for your OK, holds up a finished note, gets hearts when clicked, and is picked up and carried across the desktop"></p>
+<p align="center"><img src="docs/tasha.gif" width="720" alt="Tasha sitting on the taskbar beside a code editor. She says what Claude is doing, asks for your OK, dances when a task is done, strokes her cat, blows bubbles, throws a paper plane, is picked up and carried to the other side, gets dizzy, and falls asleep"></p>
 
 Claude's desktop app does the talking. Tasha sits on your taskbar and acts it out: she nods while you speak, thinks, talks with her hands, and sips her coffee in between. When nothing is going on she finds something to do: music, a cookie, her cat, a paper plane, or a nap.
 

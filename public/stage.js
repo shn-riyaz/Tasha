@@ -44,7 +44,7 @@ const GLYPH = {
   z: ["1111", "0010", "0100", "1111"], tick: ["0000001", "0000011", "1000110", "1101100", "0111000", "0010000"],
   note: ["00111", "00101", "00100", "01100", "11100", "11000"], small: ["0010", "0011", "0010", "1110", "1110"],
   plane: ["000000011", "000001110", "001111110", "111111100", "000110000", "000010000"],
-  heart: ["01010", "11111", "11111", "01110", "00100"], bulb: ["0011100", "0101110", "1011111", "1111111", "0111110", "0011100", "0000000", "0011100"],
+  star: ["00100", "11111", "01110", "01010"], heart: ["01010", "11111", "11111", "01110", "00100"], bulb: ["0011100", "0101110", "1011111", "1111111", "0111110", "0011100", "0000000", "0011100"],
   bars: ["0000011", "0000011", "0011011", "0011011", "1111011", "1111011", "1111111"], arrow: ["0001000", "0001100", "1111110", "1111111", "1111110", "0001100", "0001000"],
 };
 
@@ -55,6 +55,22 @@ export function nod(t) {
   return one(0, 620, 1) + (rand(turn + 60) > 0.5 ? one(600, 520, 0.7) : 0);
 }
 
+// Dizzy is not drawn from the sheet: it is her own head, reeling in circles, with turning spirals for eyes. In ms.
+const REEL = 2500, SHAKE = 3150, TURN = 270;           // reels until REEL, shakes it off until SHAKE; TURN is the pace
+const reeling = (t) => clamp(t / 300) * (t < 1300 ? 1 : 1 - 0.55 * clamp((t - 1300) / (REEL - 1300)));     // how strongly
+/** Her face while she reels, at sprite pixel x, y: a colour, or null to keep what is there. */
+function dazed(x, y, t) {
+  for (const [cx, way] of [[28, 1], [43, -1]]) {
+    const dx = x - cx, dy = y - 34, r = Math.hypot(dx, dy);
+    if (r > 4.6) continue;
+    const arm = ((Math.atan2(dy, dx) * way / (Math.PI * 2) + r / 3.4 - t / 520) % 1 + 1) % 1;
+    return r < 0.8 || arm < 0.42 ? [62, 26, 58] : [255, 246, 234];
+  }
+  if (x >= 32 && x <= 41 && y >= 41 && y <= 45) return y === 43 + Math.round(Math.sin(x * 1.25 + t / 110)) ? [150, 62, 84] : [254, 226, 200];
+  if (y >= 32 && y <= 38 && x >= 23 && x <= 46) return [254, 226, 200];                  // no eyelids
+  if ((y === 40 || y === 41) && ((x > 23 && x < 28) || (x > 42 && x < 46)) && (x + y) % 2) return [240, 160, 150];
+  return null;
+}
 const NO_HEAD = new Uint8Array(WIDE * TALL);
 const FOLDED = new Set(["idle", "listening", "talking"]);   // rows that differ only in the face
 
@@ -207,7 +223,7 @@ export function createStage(ctx, atlas, states, poses = null) {
     masks.set(key, mask);
     return mask;
   }
-  function shade({ frame, row, pose, eyes, mouth, laptop }) {
+  function shade({ frame, row, pose, eyes, mouth, laptop, daze }) {
     const aw = atlas.naturalWidth, own = pose >= 0 && extra, source = own ? extra : pixels, work = states.indexOf("working");
     const at = own
       ? (x, y) => (x < 0 || x >= WIDE || y < 0 || y >= TALL ? -1 : ((Math.floor(pose / 6) * TALL + y) * extraWide + (pose % 6) * WIDE + x) * 4)
@@ -249,6 +265,8 @@ export function createStage(ctx, atlas, states, poses = null) {
       if (name === "cheek" && eyes === 2 && sy >= 29 && sy < 41 && sx >= 27 && sx < 58) s += (Math.floor(8 / 6) - Math.floor(pose / 6)) * TALL * extraWide * 4 + (8 % 6 - pose % 6) * WIDE * 4;   // blink: the yawn has this tilt too
       if (p >= 0 && pixels[p + 3]) copy((y * WIDE + x) * 4, pixels, p);
       else if (s >= 0 && source[s + 3]) copy((y * WIDE + x) * 4, source, s);
+      const c = daze >= 0 && daze < REEL ? dazed(sx - OX, sy, daze) : null;
+      if (c) for (let i = 0; i < 3; i++) cell[(y * WIDE + x) * 4 + i] = c[i];
     }
     // Lamp light on her right, the cool window on her left
     for (let y = 1; y < TALL; y++) for (let x = 1; x < WIDE - 1; x++) {
@@ -280,7 +298,10 @@ export function createStage(ctx, atlas, states, poses = null) {
     if (scene && state === "asking" && urgency === 2) {         // right up against the glass
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(layer, 0, 0, WIDE, TALL, -14, -16, WIDE * 2, TALL * 2);
-    } else stand(look, hop, scene);
+    } else {
+      if (look.daze >= 0 && !look.still) { ctx.save(); ctx.translate(SX, SY); orbit(look.daze, false); ctx.restore(); }
+      stand(look, hop, scene);
+    }
     if (look.prop === "glass") {                       // a magnifying glass in the pinched hand, sweeping a little
       const now = look.now, gx = SX + 53 + (Math.sin(now / 420) > 0 ? 1 : 0), gy = SY + 38 + (Math.sin(now / 610) > 0.3 ? 1 : 0);
       for (let i = 0; i < 6; i++) px(gx + 3 + (i >> 1), gy + 5 + i, 2, 1, "#8a5a3c");
@@ -297,7 +318,7 @@ export function createStage(ctx, atlas, states, poses = null) {
     if (!still) switch (poseName) {
       case "dance": lean = 5 * wave(250); lift = -Math.abs(Math.cos(now / 250)) * 3; break;
       case "music": lean = 3 * wave(480); break;
-      case "dizzy": lean = 4 * wave(330) * Math.max(0.4, 1 - t / 3000); break;
+      case "dizzy": lean = t < REEL ? 3.4 * Math.cos(t / TURN - 0.8) * reeling(t) : 0; break;
       case "shy": lean = 1.4 * wave(60) * (now % 900 < 500 ? 1 : 0); break;
       case "startled": lift = -9 * Math.exp(-t / 220) * Math.abs(Math.cos(t / 90)); lean = t < 700 ? wave(35) : 0; break;
       case "love": lift = -Math.abs(Math.sin(t / 220)) * 3 * Math.exp(-t / 900); break;
@@ -325,6 +346,15 @@ export function createStage(ctx, atlas, states, poses = null) {
     }
   };
   const rising = (x, y, t, ms, name, c, height = 22) => { const p = (t % ms) / (ms * 0.7); if (p < 1) glyph(name, x + Math.sin(p * 7) * 2, y - p * height, c); };
+  /** Stars circling her head: the far half is drawn before her, the near half after. They fly off when she shakes her head. */
+  const orbit = (t, near) => {
+    const away = clamp((t - REEL) / 380); if (away >= 1) return;
+    for (let i = 0; i < 4; i++) for (let tail = 2; tail >= 0; tail--) {
+      const a = t / 300 + i * Math.PI / 2 - tail * 0.2, wide = (29 + away * 22) * clamp(t / 260), x = 31 + step.x + Math.cos(a) * wide, y = 7 + Math.sin(a) * 7 - away * 8;
+      if (Math.sin(a) > 0 !== near) continue;
+      if (tail) px(x, y, 1, 1, tail === 1 ? GOLD : "#b98a55"); else glyph("star", x - 2, y - 2, i % 2 ? PAPER : GOLD);
+    }
+  };
   const WITH = {
     headphones: (t) => notes(t, 2), music: (t) => notes(t), dance: (t) => { notes(t, 5, 2000); },
     cookie(t) { for (let i = 0; i < 3; i++) { const p = ((t + i * 230) % 1700) / 600; if (p < 1 && t > 300) px(30 + i * 5 + rand(Math.floor(t / 1700) + i) * 3, 64 + p * p * 12, 1, 1, i % 2 ? "#6b3d22" : "#c98f4a"); } },
@@ -336,7 +366,7 @@ export function createStage(ctx, atlas, states, poses = null) {
     startled(t) {
       if (t < 1100) for (let i = -2; i <= 2; i++) { const a = -Math.PI / 2 + i * 0.42, d = 33 + Math.min(3, t / 60); for (let q = 0; q < 4; q++) px(31 + Math.cos(a) * (d + q), 32 + Math.sin(a) * (d + q), 1, 1, GOLD); }
     },
-    dizzy(t) { for (let i = 0; i < 4; i++) { const a = t / 330 + i * Math.PI / 2; star(31 + Math.cos(a) * 26, 3 + Math.sin(a) * 5, 1, i % 2 ? GOLD : PAPER); } },
+    dizzy: (t) => orbit(t, true),
     shy(t) { for (let i = 0; i < 2; i++) { const p = (t / 1100 + i / 2) % 1; px((i ? 48 : 12) + Math.sin(p * 6) * 2, 0 - p * 8, 3 - p * 2, 3 - p * 2, "#f3c6cf"); } },
     nap(t, now) { for (let i = 0; i < 3; i++) { const p = (now / 5600 + i / 3) % 1; if (p < 0.9) sign("z", 46 + p * 22 + Math.sin(p * 7) * 2, 24 - p * 26, i % 2 ? ICE : PAPER); } },
     wand(t) {
@@ -444,12 +474,14 @@ export function createStage(ctx, atlas, states, poses = null) {
         pixels = read(atlas); masks.clear();
         extra = poses?.complete && poses.naturalWidth ? read(poses) : null; extraWide = poses?.naturalWidth ?? 0;
       }
+      const name = pose >= 0 && extra ? POSES[pose] : "";
+      if (name !== poseName) { poseName = name; poseAt = now; }
+      const daze = name === "dizzy" ? now - poseAt : -1;
+      if (daze >= 0) { pose = -1; row = "idle"; frame = 0; mouth = null; eyes = daze < SHAKE ? 2 : null; }
       const shown = pose >= 0 && extra ? `p${pose}` : FOLDED.has(row) ? "folded" : row === "sipping" ? `sip${frame}` : row;
       if (shown !== picture) { if (picture) { before.set(image.data); heads.before = heads.now; changed = now; } picture = shown; }
       if (words?.verb !== say?.verb || words?.what !== say?.what) { say = words; sayAt = now; }
       if (note !== paper) { paper = note; paperAt = now; }
-      const name = pose >= 0 && extra ? POSES[pose] : "";
-      if (name !== poseName) { poseName = name; poseAt = now; }
       urgency = level3; inRoom = scene; flipped = side === "left";
       state = next; holding = row === "sipping" && frame > 0;
       const dt = clamp((now - last) / 1000, 0, 0.05); last = now;
@@ -459,11 +491,16 @@ export function createStage(ctx, atlas, states, poses = null) {
       else for (let i = 0; i < 3; i++) { vSwing += ((clamp(-tow * 0.05, -16, 16) - swing) * 70 - vSwing * 3.2) * dt / 3; swing += vSwing * dt / 3; }
       const dissolve = still ? 1 : clamp((now - changed) / DISSOLVE);
       if (dissolve >= 1) settle(now, still);                                                 // hold still while dissolving
+      if (daze >= 0 && !still) {                       // the head goes round, the hair follows late
+        const turn = daze / TURN, k = reeling(daze), shaking = daze >= REEL && daze < SHAKE ? [2, 0, -2, 0][Math.floor(daze / 45) % 4] : 0;
+        step.x = daze < REEL ? Math.round(Math.cos(turn) * 4 * k) : shaking; step.y = daze < REEL ? Math.round((1 + Math.sin(turn) * 2) * k) : 0;
+        step.sway = daze < REEL ? Math.round(Math.sin(turn) * 1.6 * k) : -Math.sign(shaking); step.tip = daze < REEL ? Math.round(Math.sin(turn - 0.4) * 2.4 * k) : -shaking;
+      }
       if (state === "listening" && body.y > 2) eyes = 2;                                // eyes close as she nods
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H);
       if (flipped) ctx.setTransform(-1, 0, 0, 1, W, 0);
       if (scene && room.naturalWidth) paintRoom(now, dt, still);
-      paintHer({ frame, row: states.indexOf(row), pose, eyes, mouth, laptop, dissolve, prop, now, still, duck }, scene);
+      paintHer({ frame, row: states.indexOf(row), pose, eyes, mouth, laptop, dissolve, prop, now, still, duck, daze }, scene);
       if (scene && dark > 0.01) { ctx.globalAlpha = dark * 0.5; px(0, 0, W, H, "#160a22"); ctx.globalAlpha = 1; }   // lights out
       if (!still && now - heartsAt < 1500) for (let i = 0; i < 4; i++) {
         const p = (now - heartsAt - i * 170) / 1000;
