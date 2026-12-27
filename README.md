@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/logo.png" width="328" alt="Tasha"></p>
+<p align="center"><img src="docs/wordmark.png" width="328" alt="Tasha"></p>
 
 <p align="center">A pixel art companion who acts out your voice calls with Claude.</p>
 

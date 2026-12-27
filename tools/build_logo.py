@@ -1,4 +1,4 @@
-"""The logo: the word TASHA in pixel letters with her coffee mug on top. Writes docs/logo.png (transparent) and public/icon.png."""
+"""The logo: the word TASHA in pixel letters with her coffee mug on top. Writes docs/wordmark.png (transparent) and public/icon.png."""
 from pathlib import Path
 from PIL import Image
 
@@ -42,7 +42,7 @@ edge.alpha_composite(padded)
 for x, y in steam:
     edge.putpixel((x + 1, y + 1), (214, 176, 170, 255))
 logo = edge.crop(edge.getbbox())
-logo.resize((logo.width * 6, logo.height * 6), Image.NEAREST).save(ROOT / "docs/logo.png", optimize=True)
+logo.resize((logo.width * 6, logo.height * 6), Image.NEAREST).save(ROOT / "docs/wordmark.png", optimize=True)
 
 icon = Image.new("RGBA", (56, 56), (227, 34, 114, 255))
 icon.alpha_composite(her.crop((3, 1, 59, 57)))
