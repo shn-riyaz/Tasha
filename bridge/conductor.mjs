@@ -2,6 +2,7 @@
  * Decides what the companion does. Two inputs:
  *   audio(open, mic, speaker, now)  loudness of the Claude app: microphone open?, mic level, speaker level (0-1)
  *   hook(event, now)                a Claude Code hook event: { name, tool, sub, say, file }; say is from describe.mjs
+ *   call(on)                        a voice call is running, even if its microphone is muted
  *   allowed(now)                    a command that was waiting for permission has started
  * Outputs, through emit:
  *   { state }                       on every change; one-shots (greeting, success, error) after the lasting state
@@ -19,7 +20,7 @@ const ASK_AFTER = 900;        // a request settled faster than this never needed
 const CALL_GAP = 120000;      // app sounds count as speech only during, or just after, a call
 
 export function createConductor(emit) {
-  let open = false, lastOpen = -Infinity, lastVoice = -Infinity, speaking = false, floor = 0.02;
+  let open = false, inCall = false, lastOpen = -Infinity, lastVoice = -Infinity, speaking = false, floor = 0.02;
   let loudMs = 0, lastLoud = -Infinity, last = 0, userSpoke = false, waitingSince = null;
   let work = null, usedTools = false, celebrate = false, shown = null;
   let ask = null, doing = null, asked = null, startedAt = null, note = null;
@@ -53,7 +54,7 @@ export function createConductor(emit) {
       const dt = Math.min(200, now - last); last = now;
       const started = isOpen && !open && now - lastOpen > CALL_GAP;
       open = isOpen;
-      if (open) lastOpen = now;
+      if (open || inCall) lastOpen = now;
 
       if (speaker > SPEAKER_ON && now - lastOpen < CALL_GAP) lastVoice = now;
       speaking = now - lastVoice < SPEECH_GAP;
@@ -98,6 +99,7 @@ export function createConductor(emit) {
       update(now);
       if (failed) oneShot("error");
     },
+    call(on) { inCall = on; },
     /** Its shell has started, so you said yes: back to showing the work. */
     allowed(now) { if (ask) { ask = null; update(now); } },
     /** For a page that has just opened. */

@@ -10,11 +10,28 @@
   .fit { min-height:0; display:grid; place-items:center; container-type:size }
   canvas { display:block; width:min(100cqw, 177.78cqh); aspect-ratio:176/99; image-rendering:pixelated }
   #said { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  .bar { position:fixed; left:50%; bottom:clamp(10px,4vh,28px); transform:translate(-50%,8px); display:flex; gap:8px; opacity:0; pointer-events:none; transition:opacity .15s, transform .15s }
+  body:hover .bar, .bar:focus-within, .bar.show { opacity:1; transform:translate(-50%,0); pointer-events:auto }
+  body.quiet .bar:not(:focus-within, .show) { opacity:0; pointer-events:none }
+  .bar button, #muted { font:600 14px/1 "Segoe UI",system-ui,sans-serif; color:#fff3e4; background:#4e2644; border:2px solid #fff3e4; padding:10px 14px; cursor:pointer; white-space:nowrap }
+  .bar button:hover { background:#6f3e48 } .bar button:focus-visible { outline:3px solid #ffd45e; outline-offset:2px }
+  .bar button:disabled { opacity:.6; cursor:default }
+  .bar kbd { font:inherit; font-weight:400; opacity:.75; margin-left:6px }
+  #mute[aria-pressed=true] { background:#fff3e4; color:#31142f } #end { background:#b3264f } #end:hover { background:#cf3a63 }
+  #muted { position:fixed; top:12px; left:12px; padding:6px 10px; background:#b3264f; cursor:default }
+  [hidden] { display:none !important }
+  @media (prefers-reduced-motion:reduce) { .bar { transition:none } }
   p { margin:0; padding:8px 14px; min-height:1.5em; color:#f2cbb1 } p:empty { display:none }
 </style>
 <div class="fit"><canvas id="stage"></canvas></div>
 <p id="note" role="status">Connecting...</p>
 <div id="said" role="alert"></div>
+<div id="muted" role="status" hidden>Mic muted</div>
+<div class="bar" id="bar">
+  <button id="mute" aria-pressed="false" hidden><span>Mute</span><kbd>M</kbd></button>
+  <button id="end" hidden>End call<kbd>E</kbd></button>
+  <button id="start" hidden>Start call<kbd>S</kbd></button>
+</div>
 <script type="module">
 import { createCompanion, OUTFITS } from "./companion.js";
 const asked = new URLSearchParams(location.search).get("outfit"), outfit = asked in OUTFITS ? asked : "rose-hoodie";   // live.html?outfit=plum
@@ -23,8 +40,31 @@ const note = document.getElementById("note"), feed = new EventSource("/events");
 const said = document.getElementById("said");
 let greeted = false, waiting = null, finished = null, hidden = localStorage.getItem("hideNames") === "1", noteTimer;
 c.discreet(hidden);
-addEventListener("keydown", (e) => {                    // H hides file names, for when you share your screen
-  if (e.key.toLowerCase() !== "h" || e.ctrlKey || e.altKey || e.metaKey) return;
+const button = Object.fromEntries(["mute", "end", "start"].map((id) => [id, document.getElementById(id)]));
+let call = { on: false, muted: false }, busy = null, quietTimer;
+function showCall() {
+  button.mute.hidden = button.end.hidden = !call.on; button.start.hidden = call.on;
+  button.mute.setAttribute("aria-pressed", call.muted); button.mute.firstChild.textContent = call.muted ? "Unmute" : "Mute";
+  document.getElementById("muted").hidden = !(call.on && call.muted);
+  for (const id in button) button[id].disabled = busy === id;
+}
+function say(text, ms = 4000) { note.textContent = text; clearTimeout(noteTimer); noteTimer = setTimeout(() => { note.textContent = ""; }, ms); }
+let busyTimer;
+function done() { busy = null; clearTimeout(busyTimer); showCall(); }
+async function press(id) {
+  if (busy || button[id].hidden) return;
+  busy = id; showCall(); busyTimer = setTimeout(done, id === "start" ? 20000 : 5000);
+  try { const res = await fetch(`/control?do=${id}`, { method: "POST" }); if (!res.ok) throw 0; } catch { say("That didn't work. Is her server running?"); done(); }
+}
+for (const id in button) button[id].onclick = () => press(id);
+showCall();
+addEventListener("pointermove", () => { document.body.classList.remove("quiet"); clearTimeout(quietTimer); quietTimer = setTimeout(() => document.body.classList.add("quiet"), 2500); });
+addEventListener("pointerdown", (e) => { if (e.pointerType === "touch") { button.mute.parentNode.classList.add("show"); setTimeout(() => button.mute.parentNode.classList.remove("show"), 4000); } });
+addEventListener("keydown", (e) => {                    // M, E and S are the buttons. H hides file names, for when you share your screen
+  if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+  const key = { m: "mute", e: "end", s: "start" }[e.key.toLowerCase()];
+  if (key) { press(key); return; }
+  if (e.key.toLowerCase() !== "h") return;
   hidden = !hidden; localStorage.setItem("hideNames", hidden ? "1" : "0"); c.discreet(hidden);
   note.textContent = hidden ? "Names are hidden. Press H to show them." : "Names are shown.";
   clearTimeout(noteTimer); noteTimer = setTimeout(() => { note.textContent = ""; }, 2500);
@@ -32,12 +72,14 @@ addEventListener("keydown", (e) => {                    // H hides file names, f
 feed.onmessage = (e) => {
   const m = JSON.parse(e.data);
   if ("meter" in m) note.textContent = m.meter ? "" : "Waiting for the sound meter...";
+  if (m.call) { call = m.call; done(); }
+  if (m.problem) { say(m.problem); done(); }
   if ("doing" in m) c.doing(m.doing);
   if ("ask" in m) { c.asking(m.ask); waiting = m.ask; }
   if ("note" in m) { c.note(m.note); finished = m.note; }
   if (m.state) c.set(m.state);
   // The title shows in the taskbar, so you can tell without looking at her. toggle.ps1 knows it starts with "Companion".
-  document.title = waiting ? "Companion: needs your OK" : finished ? "Companion: done" : "Companion";
+  document.title = waiting ? "Companion: needs your OK" : call.on && call.muted ? "Companion: mic muted" : finished ? "Companion: done" : "Companion";
   said.textContent = waiting ? `Claude needs your OK for ${waiting.verb} ${hidden ? waiting.plain : waiting.what}` : "";
   if ("level" in m) c.level(m.level);
   if (!greeted) { greeted = true; c.set("greeting"); }

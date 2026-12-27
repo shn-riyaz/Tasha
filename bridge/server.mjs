@@ -2,6 +2,7 @@
  * Connects Claude's voice call to the companion. Run: node bridge/server.mjs
  *   GET  /live.html   the companion
  *   GET  /events      its live feed (server-sent events): {state} and {level}
+ *   POST /control     her own buttons: mute, end, start (only from her page)
  *   POST /hook        Claude Code hooks from .claude/settings.json
  * From hooks it keeps event and tool names, file names, and Claude's one-line description of a command (describe.mjs).
  * They stay in memory on this PC, are shown only on her page, and are never written down or sent anywhere. Prompts,
@@ -27,6 +28,7 @@ const AUTOSTOP = process.env.COMPANION_AUTOSTOP === "1";   // started by the key
 
 const pages = new Set();
 let meter = null, meterOk = false, levels = { mic: 0, speaker: 0 };
+let call = { on: false, muted: false }, controls = null, byWindows = false, micOpen = false;
 const send = (msg) => { for (const res of pages) res.write(`data: ${JSON.stringify(msg)}\n\n`); };
 const conductor = createConductor(send);
 
@@ -37,12 +39,18 @@ function startMeter() {
   ps.stdin.on("error", () => { });
   let wasLevel = 0;
   createInterface({ input: ps.stdout }).on("line", (line) => {
+    if (/^(muted|unmuted|nomic)$/.test(line.trim())) {
+      byWindows = line.trim() === "muted";
+      if (line.trim() === "nomic") send({ problem: "Couldn't find the microphone to mute." }); else setCall({ ...call, muted: byWindows });
+      return;
+    }
     if (line.trim() === "ran") { conductor.allowed(performance.now()); return; }
     const m = /^([01]) ([\d.]+) ([\d.]+)$/.exec(line.trim());
     if (!m) return;
     if (!meterOk) { meterOk = true; send({ meter: true }); }
     levels = { mic: Number(m[2]), speaker: Number(m[3]) };
-    conductor.audio(m[1] === "1", levels.mic, levels.speaker, performance.now());
+    if ((m[1] === "1") !== micOpen) { micOpen = m[1] === "1"; setTimeout(() => order("status"), 400); }     // a call may have begun or ended
+    conductor.audio(m[1] === "1" && !call.muted, levels.mic, levels.speaker, performance.now());
     const level = Number(conductor.level(levels.mic, levels.speaker).toFixed(2));
     if (level || wasLevel) send({ level });
     wasLevel = level;
@@ -50,6 +58,35 @@ function startMeter() {
   ps.stderr.on("data", (d) => process.stderr.write(`[meter] ${d}`));
   ps.on("exit", () => { meterOk = false; send({ meter: false }); setTimeout(startMeter, 3000); });
   process.on("exit", () => ps.kill());
+}
+
+function setCall(next) {
+  conductor.call(next.on);
+  if (next.on === call.on && next.muted === call.muted) return;
+  call = next; send({ call });
+}
+const order = (what) => controls?.stdin.writable && controls.stdin.write(`${what}\n`);
+/** call.ps1 presses the app's own Mute and End call buttons, and listens for Ctrl+Alt+M and Ctrl+Alt+E. */
+function startControls() {
+  const ps = controls = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(here, "call.ps1")], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  ps.stdin.on("error", () => { });
+  createInterface({ input: ps.stdout }).on("line", (line) => {
+    let m; try { m = JSON.parse(line); } catch { return; }
+    if (m.useWindows) {                                  // no mute button found: switch the app's microphone off in Windows
+      if (!byWindows) console.log(`Mute: no button with a known name. Buttons near the call: ${[].concat(m.names).join(" | ")}`);
+      meter?.stdin.write(byWindows ? "unmute\n" : "mute\n"); return;
+    }
+    if (m.error) send({ problem: m.error });
+    if ("call" in m) { if (!m.call && byWindows) meter?.stdin.write("unmute\n"); setCall({ on: m.call, muted: m.call && (m.muted || byWindows) }); }
+  });
+  ps.stderr.on("data", (d) => process.stderr.write(`[call] ${d}`));
+  ps.on("exit", () => setTimeout(startControls, 3000));
+  process.on("exit", () => ps.kill());
+}
+setInterval(() => { if (call.on || micOpen) order("status"); }, 4000).unref();       // you may also mute or hang up in the app
+function startCall() {
+  spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(here, "toggle.ps1")], { stdio: "ignore", windowsHide: true })
+    .on("exit", () => order("status"));
 }
 
 const server = http.createServer(async (req, res) => {
@@ -71,10 +108,20 @@ const server = http.createServer(async (req, res) => {
     } catch { /* oversized or not JSON: skip it */ }
     return;
   }
+  if (req.method === "POST" && url.pathname === "/control") {
+    let own = false; try { own = HOSTS.has(new URL(req.headers.origin).host); } catch { /* no origin: not her page */ }
+    if (!own) { res.writeHead(403).end(); return; }
+    const what = url.searchParams.get("do");
+    if (what === "mute" || what === "end") order(what);
+    else if (what === "start" && !call.on) startCall();
+    else { res.writeHead(400).end(); return; }
+    res.writeHead(204).end();
+    return;
+  }
   if (req.method !== "GET") { res.writeHead(405).end(); return; }
   if (url.pathname === "/events") {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
-    res.write(`data: ${JSON.stringify({ meter: meterOk, state: conductor.state, ...conductor.now })}\n\n`);
+    res.write(`data: ${JSON.stringify({ meter: meterOk, state: conductor.state, call, ...conductor.now })}\n\n`);
     pages.add(res);
     req.on("close", () => {
       pages.delete(res);
@@ -89,5 +136,5 @@ const server = http.createServer(async (req, res) => {
   catch { res.writeHead(404).end(); }
 });
 server.on("error", (e) => { console.error(e.code === "EADDRINUSE" ? `Port ${PORT} is in use: she may already be running.` : e.message); process.exit(1); });
-server.listen(PORT, "127.0.0.1", () => { console.log(`Companion: http://localhost:${PORT}`); startMeter(); });
+server.listen(PORT, "127.0.0.1", () => { console.log(`Companion: http://localhost:${PORT}`); startMeter(); startControls(); });
 for (const s of ["SIGINT", "SIGTERM"]) process.on(s, () => process.exit());

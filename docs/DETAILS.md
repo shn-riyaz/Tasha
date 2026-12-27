@@ -11,6 +11,17 @@ Press **Ctrl+Alt+T** (or double-click *Talk to Tasha* on the desktop). It starts
 - `bridge/toggle.ps1` finds the app's buttons by name ("Talk to Claude", "End call"), so a renamed button or a non-English app needs a change there. Its log is `%TEMP%\companion-toggle.log`.
 - By hand: `node bridge/server.mjs`, then open http://localhost:5189.
 
+During a call, move the mouse over her for **Mute** and **End call**. Without a call, the button there starts one.
+
+| Shortcut | In her window | Anywhere, while she is open |
+|---|---|---|
+| Mute, unmute | M | Ctrl+Alt+M |
+| End the call | E | Ctrl+Alt+E |
+| Start a call | S | Ctrl+Alt+T |
+| Hide file names | H | |
+
+`bridge/call.ps1` presses the Claude app's own buttons. If it can't find the mute button, she switches the app's microphone off in Windows instead, and back on when the call ends or her server stops.
+
 She follows two things:
 
 - **Sound**, from Windows' own per-app volume meters (`bridge/AudioMeter.cs`). They show how loud the Claude app is and whether it has the microphone open. Nothing is recorded.

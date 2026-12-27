@@ -2,6 +2,8 @@
 // a meter gives one number from 0 to 1 per app, for speakers and for microphones.
 // It can also tell when a waiting command was allowed: "watch <port>" on its input names the claude process at the
 // other end of that connection, and "ran" is printed as soon as that process starts a new shell.
+// "mute" and "unmute" switch the app's microphone off and on in Windows. Windows remembers that per app, so it is
+// always switched back on when the call ends, when her server stops for any reason, and when it starts.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -47,6 +49,9 @@ public static class AudioMeter
 
     [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IMeter { int GetPeakValue(out float peak); }
+
+    [ComImport, Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IVolume { int SetMasterVolume(float v, IntPtr c); int GetMasterVolume(out float v); int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, IntPtr c); int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute); }
 
     class Session { public bool Mic; public object Control; }
 
@@ -119,19 +124,34 @@ public static class AudioMeter
     }
 
     static volatile string order;
-    static void Listen() { string line; while ((line = Console.In.ReadLine()) != null) order = line.Trim(); }
+    static volatile bool closing;
+    static void Listen() { string line; while ((line = Console.In.ReadLine()) != null) order = line.Trim(); closing = true; }
+    static bool SetMic(List<Session> sessions, bool mute)
+    {
+        bool done = false;
+        foreach (var s in sessions) if (s.Mic) done |= ((IVolume)s.Control).SetMute(mute, IntPtr.Zero) == 0;
+        return done;
+    }
 
     /// Prints "<mic open 0|1> <mic level> <speaker level>" 20 times a second until the reader goes away.
     public static void Run(string app)
     {
         var sessions = new List<Session>();
-        uint watched = 0; HashSet<uint> before = null;
+        uint watched = 0; HashSet<uint> before = null; bool muted = false, fresh = true; int shut = 0;
         new Thread(Listen) { IsBackground = true }.Start();
         for (int tick = 0; ; tick++)
         {
             if (tick % 20 == 0) sessions = Find(app);              // look for new audio streams once a second
+            if (fresh && sessions.Exists(s => s.Mic)) { fresh = false; SetMic(sessions, false); }      // left over from a crash
+            if (closing) { if (muted) SetMic(sessions, false); return; }
             var now = order; order = null;
-            if (now != null)
+            if (now == "mute" || now == "unmute")
+            {
+                sessions = Find(app); bool want = now == "mute", ok = SetMic(sessions, want);
+                if (ok) muted = want;
+                Console.Out.WriteLine(ok ? (want ? "muted" : "unmuted") : "nomic");
+            }
+            else if (now != null)
             {
                 int port; watched = now.StartsWith("watch ") && int.TryParse(now.Substring(6), out port) ? OwnerOf(port) : 0;
                 if (watched != 0) before = ShellsOf(watched);
@@ -144,6 +164,8 @@ public static class AudioMeter
                 float peak; if (((IMeter)s.Control).GetPeakValue(out peak) != 0) continue;
                 if (s.Mic) { open = true; mic = Math.Max(mic, peak); } else speaker = Math.Max(speaker, peak);
             }
+            shut = open ? 0 : shut + 1;
+            if (muted && shut == 60) { SetMic(sessions, false); muted = false; fresh = true; Console.Out.WriteLine("unmuted"); }        // the call is over
             Console.Out.WriteLine(string.Format(CultureInfo.InvariantCulture, "{0} {1:0.000} {2:0.000}", open ? 1 : 0, mic, speaker));
             Console.Out.Flush();
             Thread.Sleep(50);

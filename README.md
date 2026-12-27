@@ -20,7 +20,7 @@ You need Windows, [Node.js](https://nodejs.org), Chrome or Edge, and the Claude 
    powershell -ExecutionPolicy Bypass -File bridge\install-hotkey.ps1
    ```
 
-Press **Ctrl+Alt+T** to start a call, and again to end it.
+Press **Ctrl+Alt+T** to start a call, and again to end it. Hover over her to mute or end it, or press **Ctrl+Alt+M** and **Ctrl+Alt+E** from anywhere.
 
 Just want to see her? Run `node bridge/server.mjs` and open http://localhost:5189/index.html.
 
