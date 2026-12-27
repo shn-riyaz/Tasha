@@ -24,7 +24,7 @@ During a call, move the mouse over her for **Mute** and **End call**. Without a 
 
 `desktop/` is a small Electron app that shows her on the taskbar, above your other windows. **Ctrl+Alt+T** starts it, or `npm start` in that folder.
 
-- Drag her anywhere, on any screen; she swings as you carry her and drops back onto the taskbar. Shake her, or let her fall from high up, and she gets dizzy. Click her for a wave; keep clicking and she gets shy. Clicks beside her go through to what is behind.
+- Drag her anywhere, on any screen; she puffs her cheeks while you carry her and drops back onto the taskbar. Shake her, or let her fall from high up, and she gets dizzy. Click her for a wave; keep clicking and she gets shy. Clicks beside her go through to what is behind.
 - On the right half of the screen she is mirrored, so she and her bubble face the middle. Words stay readable.
 - She steps out while an app fills her screen, such as a video, game or presentation, so a question from Claude waits until you leave it.
 - Right-click her, or her tray icon, for size, hiding file names, starting with Windows, and closing. Pointing at the tray icon tells you if Claude needs your OK.

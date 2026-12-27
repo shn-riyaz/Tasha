@@ -29,7 +29,7 @@ export const POSES = ["present", "both", "heart", "shrug", "pinch", "clasp",
   "headphones", "music", "cookie", "phone", "cat", "love",
   "startled", "lifted", "dizzy", "shy", "nap", "woke",
   "dance", "wand", "plane", "water", "slump", "please"];
-// Drawn as one piece, as hands touch the head or the head is down: the whole of her leans and bounces instead.
+// Drawn as one piece, as hands touch the head or the head is down: the whole of her moves instead.
 const RIGID = new Set(["music", "love", "startled", "lifted", "dizzy", "shy", "nap", "woke", "dance", "slump"]);
 const OWN_FACE = new Set(["stretch", "yawn", "cheer", "cheek", "cookie", ...RIGID]);        // these bring their own eyes and mouth
 const BEATS = new Set(["present", "both", "shrug", "pinch"]);           // raised hands lift a pixel on stressed words
@@ -110,7 +110,7 @@ export function createStage(ctx, atlas, states, poses = null) {
   const body = { x: 0, vx: 0, y: 0, vy: 0, sway: 0, vSway: 0 };
   const step = { x: 0, y: 0, sway: 0, tip: 0, breath: 0, beat: 0, pencil: 0 };             // the same in whole pixels
   let inRoom = true, flipped = false, heartsAt = -1e9, say = null, sayAt = 0, paper = null, paperAt = 0, urgency = 0, amber = 0;
-  let poseName = "", poseAt = 0, swing = 0, vSwing = 0, tow = 0;     // the gesture shown, and how she dangles when carried
+  let poseName = "", poseAt = 0;     // the gesture shown, and since when
   let last = 0, state = null, picture = "", holding = false, changed = -1e9, loud = 0, dark = 0;
 
   const px = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), Math.max(0, Math.round(w)), Math.max(0, Math.round(h))); };
@@ -311,29 +311,19 @@ export function createStage(ctx, atlas, states, poses = null) {
     }
   }
 
-  /** Put her on screen, leaning by whole pixels: from the hips when she dances, from the top when she is carried. */
+  /** Put her on screen. She moves as one piece, by whole pixels, and is never stretched or slanted. */
   function stand({ now, still, duck = 0 }, hop, scene) {
-    const t = now - poseAt, wave = (ms) => Math.sin(now / ms);
-    let lean = 0, lift = 0;
+    const t = now - poseAt, beat = Math.sin(now / 250);
+    let dx = 0, dy = 0;
     if (!still) switch (poseName) {
-      case "dance": lean = 5 * wave(250); lift = -Math.abs(Math.cos(now / 250)) * 3; break;
-      case "music": lean = 3 * wave(480); break;
-      case "dizzy": lean = t < REEL ? 3.4 * Math.cos(t / TURN - 0.8) * reeling(t) : 0; break;
-      case "shy": lean = 1.4 * wave(60) * (now % 900 < 500 ? 1 : 0); break;
-      case "startled": lift = -9 * Math.exp(-t / 220) * Math.abs(Math.cos(t / 90)); lean = t < 700 ? wave(35) : 0; break;
-      case "love": lift = -Math.abs(Math.sin(t / 220)) * 3 * Math.exp(-t / 900); break;
-      case "cheer": lift = -Math.abs(Math.sin(t / 170)) * 4; break;
-      case "please": lift = Math.sin(t / 210) > 0.5 ? 1 : 0; break;
+      case "dance": dx = 2 * beat; dy = -Math.abs(Math.cos(now / 250)) * 3; break;
+      case "music": dy = Math.sin(now / 300) > 0.3 ? 1 : 0; break;
+      case "startled": dy = -9 * Math.exp(-t / 220) * Math.abs(Math.cos(t / 90)); break;
+      case "love": dy = -Math.abs(Math.sin(t / 220)) * 3 * Math.exp(-t / 900); break;
+      case "cheer": dy = -Math.abs(Math.sin(t / 170)) * 4; break;
+      case "please": dy = Math.sin(t / 210) > 0.5 ? 1 : 0; break;
     }
-    const top = SY + hop + Math.round(lift) + (scene ? 0 : Math.round(duck));
-    if (Math.abs(lean) < 0.5 && Math.abs(swing) < 0.5) { ctx.drawImage(layer, SX - OX, top); return; }
-    const shift = (y) => Math.round(lean * (1 - y / TALL) + swing * (y / TALL) ** 1.4);
-    for (let y = 0; y < TALL;) {
-      const d = shift(y); let end = y + 1;
-      while (end < TALL && shift(end) === d) end++;
-      ctx.drawImage(layer, 0, y, WIDE, end - y, SX - OX + d, top + y, WIDE, end - y);
-      y = end;
-    }
+    ctx.drawImage(layer, SX - OX + Math.round(dx), SY + hop + Math.round(dy) + (scene ? 0 : Math.round(duck)));
   }
 
   // What goes with a gesture. Same coordinates as FX.
@@ -456,8 +446,6 @@ export function createStage(ctx, atlas, states, poses = null) {
 
   return {
     hearts(now) { heartsAt = now; },
-    /** She is being carried: how fast, in her own pixels a second. 0 lets her swing out. */
-    carried(speed) { tow = flipped ? -speed : speed; },
     refresh() { pixels = null; },                      // the atlas image has changed
     /**
      * next: state. frame: atlas frame. pose: index into POSES, or -1 for the state's own atlas row; row: another
@@ -487,8 +475,6 @@ export function createStage(ctx, atlas, states, poses = null) {
       const dt = clamp((now - last) / 1000, 0, 0.05); last = now;
       loud += (level - loud) * (level > loud ? 0.3 : 0.1);
       for (let i = 0; i < 3; i++) move(dt / 3, now, t, still);
-      if (poseName !== "lifted" || still) swing = vSwing = 0;
-      else for (let i = 0; i < 3; i++) { vSwing += ((clamp(-tow * 0.05, -16, 16) - swing) * 70 - vSwing * 3.2) * dt / 3; swing += vSwing * dt / 3; }
       const dissolve = still ? 1 : clamp((now - changed) / DISSOLVE);
       if (dissolve >= 1) settle(now, still);                                                 // hold still while dissolving
       if (daze >= 0 && !still) {                       // the head goes round, the hair follows late

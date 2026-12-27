@@ -35,7 +35,7 @@ addEventListener("mousemove", (e) => {
   window.companion?.react("lifted", 60000);                // she puts up with it
   carry();
 });
-/** How fast her window moves decides how she swings; shaking her makes her dizzy. */
+/** Shaking her makes her dizzy: count how often her window turns back at speed. */
 let shakes = 0, dropped = 0;
 function carry() {
   let x = screenX, at = performance.now(), way = 0; shakes = 0;
@@ -44,7 +44,7 @@ function carry() {
     const now = performance.now(), speed = (screenX - x) / step / ((now - at) / 1000), turn = Math.abs(speed) > 150 ? Math.sign(speed) : 0;
     if (turn && way && turn !== way) shakes++;
     if (turn) way = turn;
-    x = screenX; at = now; window.companion?.carried(held ? speed : 0);
+    x = screenX; at = now;
     if (!held) clearInterval(timer);
   }, 50);
 }
@@ -69,5 +69,5 @@ pet.on((what, value) => {
   if (what === "side") { document.documentElement.style.setProperty("--from", value === "left" ? 0 : 40); body.classList.toggle("flip", value === "left"); window.companion?.facing(value); }
   if (what === "greet") window.companion?.greet();         // her tray icon, or starting her again
   if (what === "names") dispatchEvent(new Event("hide-names"));
-  if (what === "landed") { body.classList.remove("drop"); void body.offsetWidth; body.classList.add("drop"); landed(); }
+  if (what === "landed") landed();
 });

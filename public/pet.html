@@ -7,9 +7,7 @@
   html, body { height:100%; margin:0; overflow:hidden; background:transparent; user-select:none }
   /* The canvas is 176x99 of her pixels. The window shows 136x87 of it: from x = 40 with her bubble on the right, or
      from x = 0 with it on the left. Her arms rest on the lower edge. */
-  #her { position:absolute; inset:0; transform-origin:35% 100% }
-  body.drop #her { animation:land .28s ease-out }
-  @keyframes land { 40% { transform:scale(1.03,.95); } }
+  #her { position:absolute; inset:0 }
   canvas { position:absolute; left:calc(var(--px) * var(--from,40) * -1); top:0; width:calc(var(--px) * 176); height:calc(var(--px) * 99); image-rendering:pixelated; transform-origin:50% 88%;
     filter:drop-shadow(1px 0 0 #2a1029) drop-shadow(-1px 0 0 #2a1029) drop-shadow(0 -1px 0 #2a1029) }
   .bar { position:absolute; left:calc(var(--px) * (88 - var(--from,40))); bottom:6px; transform:translate(-50%,6px); display:flex; gap:6px; opacity:0; pointer-events:none; transition:opacity .15s, transform .15s }
@@ -24,7 +22,7 @@
   #note { position:absolute; left:4px; right:4px; bottom:44px; margin:0; width:fit-content; max-width:100%; white-space:normal; line-height:1.3 }
   #note:empty, [hidden] { display:none !important }
   #said { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
-  @media (prefers-reduced-motion:reduce) { .bar { transition:none } body.drop #her { animation:none } }
+  @media (prefers-reduced-motion:reduce) { .bar { transition:none } }
 </style>
 <body>
 <div id="her">

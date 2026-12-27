@@ -15,7 +15,6 @@
  *   c.discreet(true)     leave names out of the bubbles
  *   c.greet()            someone clicked her: a wave and hearts; keep clicking for more
  *   c.react("dizzy")     one gesture at once, whatever she is doing; null ends it
- *   c.carried(speed)     how fast she is being dragged, so she can swing
  *   c.sip()              a sip of coffee now (she also takes one by herself every half minute or so)
  *   c.wear("plum")       change clothes; see OUTFITS
  */
@@ -307,7 +306,6 @@ export function createCompanion(canvas, { outfit = "rose-hoodie",
       else if (state === "idle") { if (hasPoses && Math.random() < 0.4) perform("love", now, 1900); else perform("row:greeting", now, 1500); }
     },
     react,
-    carried: (speed) => stage.carried(speed),
     /** Try one gesture now: a name from POSES or ROUTINES, or "row:<state>". For the preview. */
     act: (name, ms = 3000) => perform(name, performance.now(), ms),
     listen: (on) => set(on ? "listening" : "thinking"),
