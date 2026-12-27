@@ -22,6 +22,15 @@ During a call, move the mouse over her for **Mute** and **End call**. Without a 
 
 `bridge/call.ps1` presses the Claude app's own buttons. If it can't find the mute button, she switches the app's microphone off in Windows instead, and back on when the call ends or her server stops.
 
+## Without a window
+
+`desktop/` is a small Electron app that shows her without her room:
+
+- **Pet**: she sits on the taskbar, above your other windows. Drag her anywhere, on any screen; she drops back onto the taskbar. Clicks beside her go through to what is behind.
+- **Peek**: she stays off the right edge of the main screen and leans in for calls, questions and finished tasks.
+
+Install it once with `npm install` in `desktop/` (about 370 MB). Start it with `npm start` there. Right-click her, or the tray icon, to switch views, change her size, or go back to the window. **Ctrl+Alt+T** opens the view you used last. In both views she hops, instead of coming up to the glass, when she has waited a while for your OK.
+
 She follows two things:
 
 - **Sound**, from Windows' own per-app volume meters (`bridge/AudioMeter.cs`). They show how loud the Claude app is and whether it has the microphone open. Nothing is recorded.

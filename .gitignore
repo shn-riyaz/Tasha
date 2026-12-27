@@ -7,3 +7,7 @@ node_modules/
 
 # Reference taken from another project
 art/source/style-mira.png
+
+# The desktop pet: Electron, and which view was last used
+desktop/node_modules/
+desktop/view.json

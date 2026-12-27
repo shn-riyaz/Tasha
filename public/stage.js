@@ -84,7 +84,7 @@ export function createStage(ctx, atlas, states, poses = null) {
   const lctx = layer.getContext("2d"), image = lctx.createImageData(WIDE, TALL);
   const body = { x: 0, vx: 0, y: 0, vy: 0, sway: 0, vSway: 0 };
   const step = { x: 0, y: 0, sway: 0, tip: 0, breath: 0, beat: 0, pencil: 0 };             // the same in whole pixels
-  let say = null, sayAt = 0, paper = null, paperAt = 0, urgency = 0, amber = 0;
+  let inRoom = true, say = null, sayAt = 0, paper = null, paperAt = 0, urgency = 0, amber = 0;
   let last = 0, state = null, picture = "", holding = false, changed = -1e9, loud = 0, dark = 0;
 
   const px = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), Math.max(0, Math.round(w)), Math.max(0, Math.round(h))); };
@@ -252,14 +252,16 @@ export function createStage(ctx, atlas, states, poses = null) {
       out[o] = from[o]; out[o + 1] = from[o + 1]; out[o + 2] = from[o + 2]; out[o + 3] = from[o + 3];
     }
     lctx.putImageData(image, 0, 0);
+    const hop = !scene && state === "asking" && urgency > 0 ? -Math.round(Math.abs(Math.sin(look.now / 170)) * (urgency === 2 ? 8 : 3)) : 0;    // on the desktop she hops instead
+    if (!scene && mug.naturalWidth && !holding) ctx.drawImage(mug, SX - 1, SY + 69);
     if (scene) {
       ctx.fillStyle = "rgba(42,16,41,0.35)"; ctx.fillRect(SX + 10, SY + 76, 44, 3);          // her shadow on the desk
       if (mug.naturalWidth && !holding) ctx.drawImage(mug, SX - 1, SY + 69);
     }
-    if (state === "asking" && urgency === 2) {         // right up against the glass
+    if (scene && state === "asking" && urgency === 2) {         // right up against the glass
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(layer, 0, 0, WIDE, TALL, -14, -16, WIDE * 2, TALL * 2);
-    } else ctx.drawImage(layer, SX - OX, SY);
+    } else ctx.drawImage(layer, SX - OX, SY + hop);
     if (look.prop === "glass") {                       // a magnifying glass in the pinched hand, sweeping a little
       const now = look.now, gx = SX + 53 + (Math.sin(now / 420) > 0 ? 1 : 0), gy = SY + 38 + (Math.sin(now / 610) > 0.3 ? 1 : 0);
       for (let i = 0; i < 6; i++) px(gx + 3 + (i >> 1), gy + 5 + i, 2, 1, "#8a5a3c");
@@ -303,7 +305,7 @@ export function createStage(ctx, atlas, states, poses = null) {
     reading(t, now) { if (say) bubble(66, 47, say, now - sayAt); },
     asking(t, now) {
       if (say) {
-        const near = urgency === 2;
+        const near = urgency === 2 && inRoom;
         bubble(near ? 63 : 66, near ? 40 : 38, { icon: say.icon, verb: "your ok?", what: say.icon === "run" && say.what !== say.plain ? say.what : `${say.verb} ${say.what}` }, now - sayAt, "#c4561f");
         if (step.beat) for (let i = 0; i < 3; i++) { const a = -0.9 + i * 0.7, d = near ? 16 : 9; const hx = near ? 57 : 60, hy = near ? 79 : 45; for (let q = 0; q < 3; q++) px(hx + Math.cos(a) * (d + q), hy + Math.sin(a) * (d + q), 1, 1, PAPER); }
         return;
@@ -346,7 +348,7 @@ export function createStage(ctx, atlas, states, poses = null) {
       if (shown !== picture) { if (picture) { before.set(image.data); heads.before = heads.now; changed = now; } picture = shown; }
       if (words?.verb !== say?.verb || words?.what !== say?.what) { say = words; sayAt = now; }
       if (note !== paper) { paper = note; paperAt = now; }
-      urgency = level3;
+      urgency = level3; inRoom = scene;
       state = next; holding = row === "sipping" && frame > 0;
       const dt = clamp((now - last) / 1000, 0, 0.05); last = now;
       loud += (level - loud) * (level > loud ? 0.3 : 0.1);

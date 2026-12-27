@@ -1,0 +1,9 @@
+{
+  "name": "tasha-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tasha as a desktop pet, or peeking in from the edge of the screen",
+  "main": "main.js",
+  "scripts": { "postinstall": "node node_modules/electron/install.js", "start": "electron ." },
+  "devDependencies": { "electron": "45.8.2" }
+}

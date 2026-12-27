@@ -66,8 +66,12 @@ if (-not (Test-Server)) {
 }
 Write-Step "server is up"
 
-# ---- Her window
-if ([Win]::Companion() -eq [IntPtr]::Zero) {
+# ---- Her window, or the desktop pet if that was the last view used (desktop\main.js)
+$electron = Join-Path $root "desktop\node_modules\electron\dist\electron.exe"
+$view = try { (Get-Content (Join-Path $root "desktop\view.json") -Raw -ErrorAction Stop | ConvertFrom-Json).view } catch { "window" }
+if ($view -in "pet", "peek" -and (Test-Path $electron)) {
+  Start-Process $electron -ArgumentList "`"$root\desktop`""     # already running? then this only makes her show herself
+} elseif ([Win]::Companion() -eq [IntPtr]::Zero) {
   $browser = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
     "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" | Where-Object { Test-Path $_ } | Select-Object -First 1
   if ($browser) { Start-Process $browser -ArgumentList "--app=http://localhost:$port", "--window-size=720,450" } else { Start-Process "http://localhost:$port" }
