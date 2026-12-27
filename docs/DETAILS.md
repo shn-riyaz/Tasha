@@ -33,9 +33,10 @@ A pixel companion for a voice conversation with Claude: 12 states, 4 frames each
 | reading | Claude uses a read, search or fetch tool |
 | working | Claude uses any other tool (Bash, Edit, ...) |
 | asking | Claude needs permission (`control_request: can_use_tool`) |
-| talking, explaining | speech is playing: `speak(true)`; explaining after 5 s |
+| talking | speech is playing: `speak(true)`; explaining is one of her gestures |
 | success, error | the turn ends (`result`), or a tool is denied |
 
+- Gestures: `ACTS` in `public/companion.js` lists what she may do in each state, how long and how often. The 18 extra poses are in `public/sprites/poses-rose-hoodie.png`, made by `tools/poses.py`. An outfit without its own poses sheet uses fewer gestures.
 - Coffee: every 25 to 55 seconds she may take a sip while idle, thinking or working (`SIP` in `public/companion.js`, poses added by `tools/sip.py`). Listening, talking or a question ends it at once. A new outfit needs its own sip poses in `tools/sip.py`; without them she just skips it.
 - Outfits: `OUTFITS` in `public/companion.js` lists them; the default is the rose hoodie. `live.html?outfit=plum` shows the original top. To add one: have Gemini dress `art/source/poses-for-outfit.png`, save it as `art/source/poses-<name>.png`, run `python tools/dress.py <name>` and add it to `OUTFITS`.
 - `public/companion.js`: which state she is in, and the event mapping. Usage is at the top of the file.
@@ -43,4 +44,4 @@ A pixel companion for a voice conversation with Claude: 12 states, 4 frames each
 - `public/sprites/room.png`: the room, 176x99 px, made from `art/source/room.png` (Gemini) by `tools/build_room.py`.
 - `public/sprites/companion.png`: the atlas, one row per state in the order of `STATES`.
 - `public/index.html`: preview. Run `python -m http.server 5188 -d public` and open http://localhost:5188.
-- `art/source/`: the three Gemini sheets and the references. Rebuild the atlases with `python tools/build_sprites.py`, then `python tools/dress.py rose-hoodie`, then `python tools/sip.py` (needs Pillow and NumPy).
+- `art/source/`: the three Gemini sheets and the references. Rebuild the atlases with `python tools/build_sprites.py`, then `python tools/dress.py rose-hoodie`, then `python tools/sip.py`, then `python tools/poses.py` (needs Pillow and NumPy).

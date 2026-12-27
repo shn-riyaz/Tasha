@@ -2,24 +2,29 @@
  * Everything you see: a quiet lo-fi study room at night, her movement, and one small cue per state.
  * companion.js decides the state; createStage(...).draw({...}) paints one 176x99 picture of it.
  *
- * Her sprite is not just pasted in. Each picture is rebuilt pixel by pixel from the atlas frame with small
- * whole-pixel shifts: the head leans and nods, hair tips trail behind it, shoulders breathe, and the lamp and
- * the window light the two sides of her hair. Pose changes dissolve through a dither pattern.
+ * Her sprite is not just pasted in. Each picture is put together from solid pieces that move by whole pixels:
+ * body, then head, with two bands of hair tips that trail behind it. The seams between pieces never move, and
+ * a piece only steps once it is well past the halfway point, so nothing shimmers or crawls through her face.
+ * The lamp and the window light the two sides of her. Poses change on a blink and a small dip of the head.
  * The room stays calm on purpose: only rain, steam, the lamp and a few city lights move.
  */
 export const W = 176, H = 99;
 const CELL = 64, TALL = 80, DESK = 72;                 // a sprite is 64x80; from row 72 down it lies on the desk
+const WIDE = 80, OX = 8;                               // she is drawn 80 wide, as gestures reach 8 pixels past the sprite
 const SX = 56, SY = 81 - DESK;                         // the desk's back edge is at y = 81
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
-const bayer = (x, y) => BAYER[(y & 3) * 4 + (x & 3)];
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const rand = (n) => { const s = Math.sin(n * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s); };
 const pop = (t, ms = 260) => { const k = clamp(t / ms) - 1; return 1 + 2 * k * k * k + k * k; };          // eases in with a tiny overshoot
 const INK = "#2a1029", PAPER = "#f6e6d6", PEACH = "#e4bfa6", GOLD = "#f0c070", ROSE = "#d8577f", PLUM = "#584760", ICE = "#a9c4d8";
 
-// Resting lean of the head, and the sides where an arm is in front of the hair (that side must not sway).
-const LEAN = { listening: 0.6, thinking: -1.3, asking: 1.4, reading: -0.7, error: -1, success: 1, greeting: 0.7 };
-const ARM_LEFT = new Set(["success", "sipping"]), ARM_RIGHT = new Set(["error", "asking", "greeting", "explaining"]);
+const TILTED = new Set(["success", "sleeping"]);       // atlas rows whose head is not in the common upright position
+// The extra gestures, in the order of the poses sheet (tools/poses.py): 6 columns, 80x80 each.
+export const POSES = ["present", "both", "heart", "shrug", "pinch", "clasp",
+  "chin", "stretch", "yawn", "write", "tuck", "gaze",
+  "folded", "pen", "cheek", "type", "cheer", "page"];
+const OWN_FACE = new Set(["stretch", "yawn", "cheer", "cheek"]);        // these bring their own eyes and mouth
+const BEATS = new Set(["present", "both", "shrug", "pinch"]);           // raised hands lift a pixel on stressed words
+const PENCIL = [29, 61, 44, 75];                                       // the writing hand: x, y, x, y in the 80x80 pose
 
 // Where things are in sprites/room.png
 const PANES = [[0, 6, 13, 18], [0, 27, 13, 38], [20, 6, 18, 18], [20, 27, 18, 38]];                        // x, y, w, h
@@ -39,17 +44,21 @@ export function nod(t) {
   return one(0, 620, 1) + (rand(turn + 60) > 0.5 ? one(600, 520, 0.7) : 0);
 }
 
-export function createStage(ctx, atlas, states) {
+const FOLDED = new Set(["idle", "listening", "talking"]);   // rows that differ only in the face
+
+export function createStage(ctx, atlas, states, poses = null) {
   const mug = new Image();
   mug.src = new URL("./sprites/mug.png", import.meta.url).href;
   const room = new Image();
   room.src = new URL("./sprites/room.png", import.meta.url).href;
-  let pixels = null;                                   // the atlas, readable
-  const cell = new Uint8ClampedArray(CELL * TALL * 4), before = new Uint8ClampedArray(CELL * TALL * 4);
-  const layer = document.createElement("canvas"); layer.width = CELL; layer.height = TALL;
-  const lctx = layer.getContext("2d"), image = lctx.createImageData(CELL, TALL);
-  const body = { y: 0, vy: 0, lean: 0, vLean: 0, sway: 0, vSway: 0 };
-  let last = 0, state = null, pose = 0, changed = -1e9, loud = 0, dark = 0;
+  let pixels = null, extra = null, extraWide = 0;     // the atlas and the poses sheet, readable
+  const masks = new Map();                             // which pixels of a picture are her head
+  const cell = new Uint8ClampedArray(WIDE * TALL * 4);
+  const layer = document.createElement("canvas"); layer.width = WIDE; layer.height = TALL;
+  const lctx = layer.getContext("2d"), image = lctx.createImageData(WIDE, TALL);
+  const body = { x: 0, vx: 0, y: 0, vy: 0, sway: 0, vSway: 0 };
+  const step = { x: 0, y: 0, sway: 0, tip: 0, breath: 0, beat: 0, pencil: 0 };             // the same in whole pixels
+  let last = 0, state = null, picture = "", holding = false, changed = -1e9, loud = 0, dark = 0;
 
   const px = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), Math.max(0, Math.round(w)), Math.max(0, Math.round(h))); };
   const glyph = (n, x, y, c, s = 1) => GLYPH[n].forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] === "1") px(Math.round(x) + i * s, Math.round(y) + j * s, s, s, c); });
@@ -77,7 +86,7 @@ export function createStage(ctx, atlas, states) {
         }
       });
       CITY.forEach(([x, y], i) => { ctx.globalAlpha = 0.25 + 0.25 * Math.sin(s * 0.7 + i * 2.3); px(x, y, 1, 1, GOLD); });
-      if (state !== "sipping" || pose === 0) for (let i = 0; i < 5; i++) {                    // steam
+      if (!holding) for (let i = 0; i < 5; i++) {                                             // steam
         const p = (s / 4 + i / 5) % 1;
         ctx.globalAlpha = 0.3 * Math.sin(p * Math.PI); px(SX + MUG.desk[0] + Math.sin(p * 5 + s * 0.6 + i) * 1.8, SY + MUG.desk[1] - p * 13, 1, 2, PAPER);
       }
@@ -88,76 +97,113 @@ export function createStage(ctx, atlas, states) {
     ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
   }
 
+  // -------------------------------------------------------------- her
   function move(dt, now, t, still) {
-    if (still) { Object.assign(body, { y: 0, lean: 0, sway: 0 }); return; }
+    if (still) { Object.assign(body, { x: 0, y: 0, sway: 0 }); return; }
     const spring = (at, v, to, k, d) => { v += ((to - at) * k - v * d) * dt; return [at + v * dt, v]; };
-    const speaking = state === "talking" || state === "explaining";
-    let lean = LEAN[state] ?? 0, y = 0;
-    if (speaking) { lean += Math.sin(now / 620) * 0.9 + Math.sin(now / 1330) * 0.7; y = -loud * 1.3; }
-    else if (state === "listening") { y = nod(t) * 4; lean += Math.sin(now / 2600) * 0.6; }
-    else if (state === "sleeping") { y = 1 + Math.sin(now / 1500) * 1.4; lean = 1 + Math.sin(now / 3000); }
-    else if (state === "sipping") { y = pose === 2 ? -0.8 : 0; lean = pose === 2 ? 0.7 : 0; }
-    else if (state === "success") y = -Math.abs(Math.sin(t / 190)) * 1.6 * Math.exp(-t / 1100);
-    else if (state === "error") lean += t < 700 ? Math.sin(t / 55) * 1.2 * (1 - t / 700) : 0;   // a quick shake
-    else if (state === "working") y = Math.sin(now / 330) > 0.6 ? 0.8 : 0;
-    else lean += Math.sin(now / 2300) * 0.9;
-    [body.y, body.vy] = spring(body.y, body.vy, y, 190, 15);
-    [body.lean, body.vLean] = spring(body.lean, body.vLean, lean, 70, 11);
-    const wind = Math.sin(now / 1250) * 0.8 + Math.sin(now / 480) * 0.35;
-    [body.sway, body.vSway] = spring(body.sway, body.vSway, wind - body.vLean * 0.28, 60, 6);   // hair lags the head
-    body.sway = clamp(body.sway, -2.4, 2.4);
+    let x = Math.sin(now / 2300) * 0.9 + Math.sin(now / 5100) * 0.6, y = 0;
+    if (state === "talking" || state === "explaining") {               // sways with the phrase, dips on its stresses
+      x = Math.sin(now / 900) * 0.9 + Math.sin(now / 2300) * 0.9;
+      y = Math.sin(now / 1450) > 0.86 ? 1.8 : loud > 0.5 ? -1 : 0;
+    } else if (state === "listening") y = nod(t) * 4;
+    else if (state === "sleeping") y = 1 + Math.sin(now / 1500) * 1.4;
+    else if (state === "sipping") { x = 0; y = 0; }
+    else if (state === "success") y = -Math.abs(Math.sin(t / 170)) * 2.6 * Math.exp(-t / 1000);
+    else if (state === "error") x = t < 700 ? Math.sin(t / 55) * 1.8 : -0.6;
+    else if (state === "working") { x = Math.sin(now / 2900) * 1.1; y = Math.sin(now / 1700) > 0.8 ? 1 : 0; }
+    [body.x, body.vx] = spring(body.x, body.vx, x, 80, 13);
+    [body.y, body.vy] = spring(body.y, body.vy, y, 190, 16);
+    const wind = Math.sin(now / 1450) * 0.9 + Math.sin(now / 610) * 0.25;
+    [body.sway, body.vSway] = spring(body.sway, body.vSway, wind - body.vx * 0.16, 60, 7);        // hair lags the head
+    body.sway = clamp(body.sway, -2, 2);
   }
-  function shade(frame, row, blink, now, still, laptop) {
-    const work = states.indexOf("working");
-    const breath = still || state === "sipping" ? 0 : Math.sin(now / 1100) > 0.15 ? 1 : 0, aw = atlas.naturalWidth;
-    const nodding = state === "listening" && body.y > 0.5, drop = Math.round(body.y);
-    const left = !ARM_LEFT.has(state), right = !ARM_RIGHT.has(state), screen = state === "working";
-    for (let y = 0; y < TALL; y++) for (let x = 0; x < CELL; x++) {
-      const hand = (!right && state !== "error" && x >= 47 && y >= 43) || (state === "success" && x < 21 && y >= 35);
-      const chin = nodding && Math.abs(x - 31) < 17 && y >= 40;                            // the chin passes in front of the neck
-      const head = hand ? 0 : chin ? (y < 48 + drop ? 1 : 0) : y < 47 ? 1 : y < 53 ? (53 - y) / 6 : 0;
-      let dx = body.lean * head * clamp((52 - y) / 44), dy = body.y * head;
-      const off = x - 31, side = clamp((Math.abs(off) - 13) / 9);
-      if (side && (off < 0 ? left : right) && y > 28 && y < 54) dx += body.sway * side * clamp((y - 28) / 17);
-      if (nodding && body.y > 1.4 && y > 30 && y < 48 + drop && x > 20 && x < 51) dy += 1;   // face tips down a little further
-      if (y >= 50 && y < 66) dy -= breath;               // shoulders rise; arms stay on the desk
-      const sx = Math.round(x - dx), sy = Math.min(TALL - 1, Math.round(y - dy)), o = (y * CELL + x) * 4;
-      if (sx < 0 || sx >= CELL || sy < 0) { cell[o + 3] = 0; continue; }
-      const eyes = blink && sy >= 28 && sy < 41 && sx >= 21 && sx < 50;
-      let s = (((eyes ? 0 : row) * TALL + sy) * aw + (eyes ? 2 : frame) * CELL + sx) * 4;
-      if (laptop && sy >= 63 && sx >= 40.5 - (sy - 63) / 3) {                               // it stays open while she drinks
-        const at = ((work * TALL + sy) * aw + CELL + sx) * 4;
-        if (pixels[at + 3]) s = at;
+  /** Turn smooth motion into whole pixels. A value must pass well beyond the middle before the piece steps. */
+  function settle(now, still) {
+    const snap = (key, v) => { if (Math.abs(v - step[key]) > 0.72) step[key] = Math.round(v); };
+    snap("x", clamp(body.x, -2, 2)); snap("y", body.y); snap("sway", body.sway * 0.55); snap("tip", body.sway);
+    step.beat = !still && loud > 0.3 && Math.sin(now / 240) + 0.5 * Math.sin(now / 610) > 0.35 ? 1 : 0;
+    step.pencil = [0, 1, 1, 0, -1, 0, 0, 0][Math.floor(now / 130) % 8] * (Math.sin(now / 1700) > -0.6 ? 1 : 0);   // with pauses to think
+    step.breath = still || state === "sipping" ? 0 : Math.sin(now / 1100) > 0.15 ? 1 : 0;
+  }
+  /** Which pixels belong to the head: hair and face, but not a hand held in front of the hair. */
+  function headMask(key, at, source, upright) {
+    if (masks.has(key)) return masks.get(key);
+    const mask = new Uint8Array(WIDE * TALL);
+    for (let y = 0; y < 52; y++) for (let x = OX; x < OX + CELL; x++) {
+      const sx = x - OX, side = Math.abs(sx - 31) > 14;
+      if (y >= 48 && !side) continue;
+      const face = sx >= 20 && sx <= 51 && y >= 26 && y < 48;
+      let same = true;
+      if (upright && !face) {
+        const a = at(x, y), b = (y * atlas.naturalWidth + sx) * 4;
+        const seen = a >= 0 && source[a + 3] > 0;
+        same = seen && pixels[b + 3] > 0 && Math.abs(source[a] - pixels[b]) + Math.abs(source[a + 1] - pixels[b + 1]) + Math.abs(source[a + 2] - pixels[b + 2]) < 130;
       }
-      cell[o] = pixels[s]; cell[o + 1] = pixels[s + 1]; cell[o + 2] = pixels[s + 2]; cell[o + 3] = pixels[s + 3];
-      if (screen && cell[o + 3] && cell[o] > 190 && y > 34) { cell[o] -= 7; cell[o + 2] += 7; }
+      mask[y * WIDE + x] = same ? 1 : 0;
+    }
+    masks.set(key, mask);
+    return mask;
+  }
+  function shade({ frame, row, pose, eyes, mouth, laptop }) {
+    const aw = atlas.naturalWidth, own = pose >= 0 && extra, source = own ? extra : pixels, work = states.indexOf("working");
+    const at = own
+      ? (x, y) => (x < 0 || x >= WIDE || y < 0 || y >= TALL ? -1 : ((Math.floor(pose / 6) * TALL + y) * extraWide + (pose % 6) * WIDE + x) * 4)
+      : (x, y) => (x < OX || x >= OX + CELL || y < 0 || y >= TALL ? -1 : ((row * TALL + y) * aw + frame * CELL + x - OX) * 4);
+    const upright = own ? !OWN_FACE.has(POSES[pose]) : !TILTED.has(states[row]);
+    const mask = headMask(own ? `p${pose}` : `${row}/${frame}`, at, source, upright);
+    const isHead = (x, y) => x >= 0 && x < WIDE && y >= 0 && y < TALL && mask[y * WIDE + x];
+    // Swapped-in eyes and mouths come from the idle and talking rows; they never cover a hand.
+    const name = own ? POSES[pose] : "", beats = BEATS.has(name) ? step.beat : 0, writes = name === "write" ? step.pencil : 0;
+    const patch = (sx, y) => {
+      if (!upright) return -1;
+      const col = eyes !== null && y >= 28 && y < 41 && sx >= 21 && sx < 50 ? [0, eyes] : mouth !== null && y >= 41 && y < 48 && sx >= 29 && sx < 45 ? [states.indexOf("talking"), mouth] : null;
+      if (!col) return -1;
+      const s = at(sx + OX, y), b = (y * aw + sx) * 4;
+      if (own && Math.abs(source[s] - pixels[b]) + Math.abs(source[s + 1] - pixels[b + 1]) + Math.abs(source[s + 2] - pixels[b + 2]) > 230) return -1;
+      return ((col[0] * TALL + y) * aw + col[1] * CELL + sx) * 4;
+    };
+    const copy = (o, from, s) => { cell[o] = from[s]; cell[o + 1] = from[s + 1]; cell[o + 2] = from[s + 2]; cell[o + 3] = from[s + 3]; };
+    cell.fill(0);
+    for (let y = 0; y < TALL; y++) for (let x = 0; x < WIDE; x++) {                          // body and arms
+      const reach = beats && y >= 40 && y < 61 && (x < 25 || x > 56);
+      const sy = reach ? y + 1 : y >= 50 && y < 65 ? y + step.breath : y, neck = y >= 44 && y < 50 && Math.abs(x - OX - 31) < 11;
+      if (isHead(x, sy) && !neck) continue;
+      const s = at(writes && x >= PENCIL[0] && x < PENCIL[2] && y >= PENCIL[1] && y < PENCIL[3] ? x - writes : x, sy);
+      if (s >= 0 && source[s + 3]) copy((y * WIDE + x) * 4, source, s);
+      if (laptop && sy >= 63 && x - OX >= 40.5 - (sy - 63) / 3 && x - OX < CELL) {            // it stays open while she drinks
+        const l = ((work * TALL + sy) * aw + CELL + x - OX) * 4;
+        if (pixels[l + 3]) copy((y * WIDE + x) * 4, pixels, l);
+      }
+    }
+    for (let y = 0; y < 60; y++) for (let x = 0; x < WIDE; x++) {                            // head, in front
+      const sy = y - step.y, side = Math.abs(x - step.x - OX - 31) > 15;
+      const sx = x - step.x - (side && sy >= 44 ? step.tip : side && sy >= 36 ? step.sway : 0);
+      if (!isHead(sx, sy)) continue;
+      const p = patch(sx - OX, sy);
+      let s = at(sx, sy);
+      if (name === "cheek" && eyes === 2 && sy >= 29 && sy < 41 && sx >= 27 && sx < 58) s += (Math.floor(8 / 6) - Math.floor(pose / 6)) * TALL * extraWide * 4 + (8 % 6 - pose % 6) * WIDE * 4;   // blink: the yawn has this tilt too
+      if (p >= 0 && pixels[p + 3]) copy((y * WIDE + x) * 4, pixels, p);
+      else if (s >= 0 && source[s + 3]) copy((y * WIDE + x) * 4, source, s);
     }
     // Lamp light on her right, the cool window on her left
-    for (let y = 1; y < TALL; y++) for (let x = 1; x < CELL - 1; x++) {
-      const o = (y * CELL + x) * 4;
+    for (let y = 1; y < TALL; y++) for (let x = 1; x < WIDE - 1; x++) {
+      const o = (y * WIDE + x) * 4;
       if (!cell[o + 3]) continue;
-      const warm = !cell[o + 4 + 3] || (x > 34 && !cell[o - CELL * 4 + 3]), cool = !warm && (!cell[o - 4 + 3] || !cell[o - CELL * 4 + 3]);
+      const warm = !cell[o + 4 + 3] || (x > OX + 34 && !cell[o - WIDE * 4 + 3]), cool = !warm && (!cell[o - 4 + 3] || !cell[o - WIDE * 4 + 3]);
       if (!warm && !cool) continue;
       const k = warm ? 0.5 * (1 - dark) + 0.08 : 0.3, c = warm ? [236, 160, 118] : [138, 130, 178];
       for (let i = 0; i < 3; i++) cell[o + i] += (c[i] - cell[o + i]) * k;
     }
   }
-  function paintHer(frame, row, blink, now, still, scene, laptop) {
-    shade(frame, row, blink, now, still, laptop);
-    const k = still ? 1 : (now - changed) / 200;       // old pose to new pose through the dither
-    const out = image.data;
-    for (let i = 0; i < CELL * TALL; i++) {
-      const from = k < 1 && bayer(i % CELL, (i / CELL) | 0) > k ? before : cell, o = i * 4;
-      out[o] = from[o]; out[o + 1] = from[o + 1]; out[o + 2] = from[o + 2]; out[o + 3] = from[o + 3];
-    }
+  function paintHer(look, scene) {
+    shade(look);
+    image.data.set(cell);
     lctx.putImageData(image, 0, 0);
-    if (scene) { ctx.fillStyle = "rgba(42,16,41,0.35)"; ctx.fillRect(SX + 10, SY + 76, 44, 3); }   // her shadow on the desk
-    if (scene && mug.naturalWidth && (state !== "sipping" || pose === 0)) ctx.drawImage(mug, SX - 1, SY + 69);
-    ctx.drawImage(layer, SX, SY);
-    if (state === "sipping" && pose === 1) for (let i = 0; i < 3; i++) {                     // steam follows the cup
-      const p = (now / 2600 + i / 3) % 1;
-      ctx.globalAlpha = 0.35 * Math.sin(p * Math.PI); px(SX + MUG.held[0] + i + Math.sin(p * 5 + i) * 1.6, SY + MUG.held[1] - p * 9, 1, 2, PAPER); ctx.globalAlpha = 1;
+    if (scene) {
+      ctx.fillStyle = "rgba(42,16,41,0.35)"; ctx.fillRect(SX + 10, SY + 76, 44, 3);          // her shadow on the desk
+      if (mug.naturalWidth && !holding) ctx.drawImage(mug, SX - 1, SY + 69);
     }
+    ctx.drawImage(layer, SX - OX, SY);
   }
 
   // One small cue per state, placed relative to her sprite: x 0-63 is her, right of 66 is free wall.
@@ -199,24 +245,33 @@ export function createStage(ctx, atlas, states) {
 
   return {
     refresh() { pixels = null; },                      // the atlas image has changed
-    /** scene: false leaves out the room, for use over another page. */
-    draw({ next, frame, now, t, level, blink, still, scene, laptop = false }) {
+    /**
+     * next: state. frame: atlas frame. pose: index into POSES, or -1 for the state's own atlas row; row: another
+     * state's atlas row to borrow. eyes: 1 half closed, 2 closed, 3 glancing aside. mouth: 0 to 3.
+     * scene: false leaves out the room, for use over another page.
+     */
+    draw({ next, frame, now, t, level, still, scene, pose = -1, row = next, eyes = null, mouth = null, laptop = false }) {
+      const read = (img) => {
+        const cv = document.createElement("canvas"); cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+        const g = cv.getContext("2d"); g.drawImage(img, 0, 0); return g.getImageData(0, 0, cv.width, cv.height).data;
+      };
       if (!pixels) {
         if (!atlas.complete || !atlas.naturalWidth) return;
-        const cv = document.createElement("canvas"); cv.width = atlas.naturalWidth; cv.height = atlas.naturalHeight;
-        const g = cv.getContext("2d"); g.drawImage(atlas, 0, 0); pixels = g.getImageData(0, 0, cv.width, cv.height).data;
+        pixels = read(atlas); masks.clear();
+        extra = poses?.complete && poses.naturalWidth ? read(poses) : null; extraWide = poses?.naturalWidth ?? 0;
       }
-      if (next !== state) {
-        if (state) { before.set(cell); body.vy += next === "sleeping" || next === "sipping" || state === "sipping" ? 5 : 20; changed = now; }     // a small dip, then settle
-        state = next;
-      } else if (state === "sipping" && frame !== pose) { before.set(cell); changed = now; }   // blend from one pose to the next
-      pose = frame;
+      const shown = pose >= 0 && extra ? `p${pose}` : FOLDED.has(row) ? "folded" : row === "sipping" ? `sip${frame}` : row;
+      if (shown !== picture) { if (picture) { changed = now; body.vy += 30; } picture = shown; }
+      state = next; holding = row === "sipping" && frame > 0;
       const dt = clamp((now - last) / 1000, 0, 0.05); last = now;
-      loud += (level - loud) * (level > loud ? 0.55 : 0.18);
+      loud += (level - loud) * (level > loud ? 0.3 : 0.1);
       for (let i = 0; i < 3; i++) move(dt / 3, now, t, still);
+      settle(now, still);
+      if (!still && now - changed < 130 && row !== "sipping") eyes = 2;                       // the blink that hides the change
+      else if (state === "listening" && body.y > 2) eyes = 2;                                // eyes close as she nods
       ctx.clearRect(0, 0, W, H);
       if (scene && room.naturalWidth) paintRoom(now, dt, still);
-      paintHer(frame, states.indexOf(state), blink || (state === "listening" && body.y > 2), now, still, scene, laptop);   // eyes close as she nods
+      paintHer({ frame, row: states.indexOf(row), pose, eyes, mouth, laptop }, scene);
       if (scene && dark > 0.01) { ctx.globalAlpha = dark * 0.5; px(0, 0, W, H, "#160a22"); ctx.globalAlpha = 1; }   // lights out
       if (!still) { ctx.save(); ctx.translate(SX, SY); FX[state]?.(t, now); ctx.restore(); }
     },

@@ -2,7 +2,7 @@
 
 <p align="center">A pixel art companion who acts out your voice calls with Claude.</p>
 
-<p align="center"><img src="docs/preview.gif" width="704" alt="Tasha at her desk on a rainy night: waving, listening, thinking, working, talking and sipping coffee"></p>
+<p align="center"><img src="docs/preview.gif" width="704" alt="Tasha at her desk on a rainy night: waving, listening, thinking, typing, talking with her hands, cheering, writing, sipping coffee and stretching"></p>
 
 Claude's desktop app does the talking. Tasha sits in her lo-fi study room and shows what is going on: she nods while you speak, thinks, types, reads, asks for permission, talks back, and sips her coffee in between.
 

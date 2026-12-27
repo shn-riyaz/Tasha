@@ -11,13 +11,17 @@
  *   c.sip()              a sip of coffee now (she also takes one by herself every half minute or so)
  *   c.wear("plum")       change clothes; see OUTFITS
  */
-import { createStage, W, H } from "./stage.js";
+import { createStage, POSES, W, H } from "./stage.js";
 
 export const STATES = ["idle", "listening", "thinking", "talking", "working", "success",
   "error", "asking", "greeting", "sleeping", "reading", "explaining"]; // atlas row order
 
 // One atlas per outfit, all with the same layout. tools/dress.py makes new ones.
-export const OUTFITS = { "rose-hoodie": "companion-rose-hoodie.png", plum: "companion.png" };
+// `poses` holds the extra gestures (tools/poses.py). An outfit without them still works, with fewer.
+export const OUTFITS = {
+  "rose-hoodie": { atlas: "companion-rose-hoodie.png", poses: "poses-rose-hoodie.png" },
+  plum: { atlas: "companion.png" },
+};
 
 // seq: atlas frames in play order. ms: time per step. once: how long before returning to what was going on.
 export const ANIMATIONS = {
@@ -37,6 +41,25 @@ export const ANIMATIONS = {
 
 const READ_TOOLS = /^(Read|Grep|Glob|LS|NotebookRead|WebFetch|WebSearch|ToolSearch)$|search|read|fetch|list|get/i;
 // The coffee break: [frame, ms] of the extra atlas row. 0 hand on the mug, 1 holding it, 2 drinking.
+/**
+ * What she does with herself in each state. `rest` is the state's own pose and how long it lasts; in between she
+ * picks one of `acts` at random, never the same twice in a row: [name, shortest ms, longest ms, weight].
+ * A name is one of POSES, or "row:<state>" to borrow that state's pose. The face keeps talking or blinking throughout.
+ */
+const ACTS = {
+  talking: { rest: [900, 2200], first: 700, chain: 0.55, acts: [["present", 1500, 2800, 3], ["both", 1300, 2600, 3], ["row:explaining", 1300, 2400, 2],
+    ["clasp", 1600, 3200, 2], ["pinch", 1200, 2200, 2], ["heart", 1500, 2600, 1], ["shrug", 900, 1500, 1]] },
+  idle: { rest: [5000, 11000], first: 4000, chain: 0.15, acts: [["chin", 5000, 9000, 3], ["write", 5000, 9000, 3], ["gaze", 4000, 7000, 2],
+    ["tuck", 1400, 2000, 2], ["stretch", 2200, 3000, 1], ["yawn", 1800, 2400, 1]] },
+  listening: { rest: [6000, 12000], first: 5000, chain: 0, acts: [["cheek", 5000, 9000, 2], ["clasp", 4000, 8000, 2]] },
+  thinking: { rest: [2500, 5000], first: 2500, chain: 0.5, acts: [["folded", 2500, 4500, 2], ["pen", 2500, 5000, 3], ["gaze", 2000, 3500, 1]] },
+  working: { rest: [4000, 8000], first: 3000, chain: 0, acts: [["pen", 2000, 3800, 3], ["gaze", 1800, 3000, 1], ["tuck", 1300, 1800, 1]] },
+  reading: { rest: [3000, 6000], first: 2500, chain: 0, acts: [["page", 750, 950, 1]] },
+  success: { rest: [1200, 1200], first: 0, chain: 0, acts: [["cheer", 2600, 2600, 1]], chance: 0.5 },
+};
+// How the eyes behave in a pose: 1 half closed, 2 closed, 3 glancing aside. Others look at you and blink.
+const EYES = { write: 1, type: 1, page: 1, gaze: 3 };
+const between = (a, b) => a + Math.random() * (b - a);
 const SIP = [[0, 420], [1, 650], [2, 1500], [1, 600], [2, 1100], [1, 900], [0, 420]];
 const SIP_MS = SIP.reduce((sum, [, ms]) => sum + ms, 0);
 const SIP_FROM = new Set(["idle", "thinking", "working"]);   // she may start one here; anything you do ends it at once
@@ -45,21 +68,22 @@ const untilNextSip = () => 25000 + Math.random() * 30000;
 const HOLD_MS = 420;            // shortest time a state shows, so quick events don't flicker
 
 export function createCompanion(canvas, { outfit = "rose-hoodie",
-  scene = true, voice = false, sleepAfter = 90000, explainAfter = 5000, onState = () => {} } = {}) {
+  scene = true, voice = false, sleepAfter = 90000, acting = true, onState = () => {} } = {}) {
   canvas.width = W; canvas.height = H;
   canvas.style.imageRendering = "pixelated";
   const ctx = canvas.getContext("2d");
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
-  const img = new Image();
-  const stage = createStage(ctx, img, [...STATES, "sipping"]);
+  const img = new Image(), poses = new Image();
+  const stage = createStage(ctx, img, [...STATES, "sipping"], poses);
   let state = "idle", since = performance.now(), base = "idle", pending = null;
   let loud = 0, measured = -1e9, greeted = false, afterSpeech = null, speaking = false;
   let raf = 0, lastStep = -1, sipFrom = null, nextSip = performance.now() + untilNextSip();
+  let act = null, lastAct = null, actUntil = 0, mouth = 0, mouthAt = 0, blinkAt = 2000, hasPoses = false;
 
   function show(next, now) {
     pending = null;
     if (next === state) { if (ANIMATIONS[next].once) since = now; return; }
-    state = next; since = now; lastStep = -1;
+    state = next; since = now; lastStep = -1; act = null; actUntil = now + (ACTS[next]?.first ?? 0);
     canvas.setAttribute("aria-label", `Companion: ${state}`);
     onState(state);
   }
@@ -103,11 +127,30 @@ export function createCompanion(canvas, { outfit = "rose-hoodie",
   const atlasHasSip = () => img.naturalHeight > STATES.length * 80;
   function sip() { if (SIP_FROM.has(state) && sipFrom === null && atlasHasSip()) sipFrom = performance.now(); }
 
-  function frameAt(now) {
-    const a = ANIMATIONS[state], t = now - since;
-    if (reduce.matches) return 0;
-    if (a.mouth && now - measured < 400) return loud < 0.08 ? 0 : loud < 0.35 ? 1 : loud < 0.65 ? 3 : 2;
-    return a.seq[Math.floor(t / a.ms) % a.seq.length];
+  /** Move on to the next gesture when the current one has run its time. */
+  function choreograph(now) {
+    const plan = ACTS[state];
+    if (!plan || !acting || now < actUntil) return;
+    const can = plan.acts.filter(([name]) => (name !== lastAct || plan.acts.length === 1) && (name.startsWith("row:") || hasPoses));
+    const rest = !can.length || (act !== null && Math.random() > plan.chain) || (act === null && plan.chance && Math.random() > plan.chance);
+    if (rest) { act = null; actUntil = now + between(...plan.rest); return; }
+    let pick = Math.random() * can.reduce((sum, a) => sum + a[3], 0);
+    const [name, min, max] = can.find((a) => (pick -= a[3]) < 0) ?? can[0];
+    act = lastAct = name; actUntil = now + between(min, max);
+  }
+  /** The mouth follows the voice, but holds each shape long enough to read. */
+  function mouthShape(now) {
+    const heard = now - measured < 400;
+    if (now - mouthAt > 95) {
+      const a = ANIMATIONS.talking;
+      const want = heard ? (loud < 0.08 ? 0 : loud < 0.35 ? 1 : loud < 0.65 ? 3 : 2) : a.seq[Math.floor((now - since) / a.ms) % a.seq.length];
+      if (want !== mouth) { mouth = want; mouthAt = now; }
+    }
+    return mouth;
+  }
+  function blinking(now) {
+    if (now > blinkAt + 130) blinkAt = now + (Math.random() < 0.18 ? 180 : between(2200, 5200));     // sometimes twice
+    return now >= blinkAt;
   }
   function sipFrame(now) {
     let left = now - sipFrom;
@@ -116,24 +159,33 @@ export function createCompanion(canvas, { outfit = "rose-hoodie",
   }
   function draw(now) {
     if (sipFrom !== null) {
-      stage.draw({ next: "sipping", frame: sipFrame(now), now, t: now - sipFrom, level: 0, blink: false, still: false, scene, laptop: state === "working" });
+      stage.draw({ next: "sipping", frame: sipFrame(now), now, t: now - sipFrom, level: 0, still: false, scene, laptop: state === "working" });
       return;
     }
-    const a = ANIMATIONS[state], t = now - since, still = reduce.matches, heard = now - measured < 400;
-    // Without a real voice level, talking poses get a made-up one so she still moves like speech.
-    const level = heard ? loud : a.mouth ? 0.35 + 0.35 * Math.abs(Math.sin(now / 170) * Math.sin(now / 610)) : state === "listening" ? 0.35 : 0;
-    // Talking poses keep their eyes open in the atlas, so they borrow idle's blink.
-    stage.draw({ next: state, frame: frameAt(now), now, t, level, blink: Boolean(a.mouth) && t % 3100 > 2960, still, scene });
+    const a = ANIMATIONS[state], t = now - since, still = reduce.matches;
+    // Without a real voice level, talking gets a made-up one so she still moves like speech.
+    const level = now - measured < 400 ? loud : a.mouth ? 0.35 + 0.35 * Math.abs(Math.sin(now / 170) * Math.sin(now / 610)) : state === "listening" ? 0.35 : 0;
+    const look = { next: state, frame: still ? 0 : a.seq[Math.floor(t / a.ms) % a.seq.length], now, t, level, still, scene };
+    if (!still) {
+      if (a.mouth) { look.frame = 0; look.mouth = mouthShape(now); look.eyes = blinking(now) ? 2 : null; }
+      if (act?.startsWith("row:")) { look.row = act.slice(4); look.frame = 0; }
+      else if (act) {
+        look.pose = POSES.indexOf(act);
+        look.laptop = state === "working";
+        look.eyes = blinking(now) ? 2 : EYES[act] ?? null;
+      }
+    }
+    stage.draw(look);
   }
   function tick(now) {
     const a = ANIMATIONS[state];
     if (a.once && now - since > a.once) show(base, now);
     else if (pending && now - since >= HOLD_MS) show(pending, now);
-    else if (state === "talking" && now - since > explainAfter) show("explaining", now);
     else if (state === "idle" && now - since > sleepAfter) { base = "sleeping"; show("sleeping", now); }
+    choreograph(now);
     if (sipFrom !== null) {
       if (!SIP_THROUGH.has(state) || now - sipFrom > SIP_MS) { sipFrom = null; nextSip = now + untilNextSip(); }
-    } else if (now > nextSip && SIP_FROM.has(state) && now - since > 1500 && !reduce.matches && atlasHasSip()) sipFrom = now;
+    } else if (now > nextSip && SIP_FROM.has(state) && act === null && now - since > 1500 && !reduce.matches && atlasHasSip()) sipFrom = now;
     const step = Math.floor(now / 41);                       // about 24 fps; atlas frames change slower, set by ANIMATIONS
     if (step !== lastStep) { lastStep = step; draw(now); }
     raf = requestAnimationFrame(tick);
@@ -143,13 +195,19 @@ export function createCompanion(canvas, { outfit = "rose-hoodie",
   canvas.setAttribute("aria-label", "Companion: idle");
   function wear(name) {
     if (!OUTFITS[name]) throw new Error(`Unknown outfit: ${name}`);
-    img.src = new URL(`./sprites/${OUTFITS[name]}`, import.meta.url).href;
+    const at = (file) => new URL(`./sprites/${file}`, import.meta.url).href;
+    hasPoses = false; act = null;
+    if (OUTFITS[name].poses) poses.src = at(OUTFITS[name].poses); else poses.removeAttribute?.("src");
+    img.src = at(OUTFITS[name].atlas);
   }
   img.onload = () => stage.refresh();
+  poses.onload = () => { hasPoses = true; stage.refresh(); };
   wear(outfit);
   raf = requestAnimationFrame(tick);
   return {
     set, handle, speak, wear, sip,
+    /** Try one gesture now: a name from POSES, or "row:<state>". For the preview. */
+    act: (name, ms = 3000) => { act = name; actUntil = performance.now() + ms; },
     listen: (on) => set(on ? "listening" : "thinking"),
     level: (v) => { loud = Math.max(0, Math.min(1, v)); measured = performance.now(); },
     get state() { return state; },
