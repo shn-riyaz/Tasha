@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<link rel="icon" href="icon.png">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Companion</title>
+<style>
+  html,body { height:100%; margin:0 }
+  body { background:#31142f; color:#fff3e4; font:15px/1.5 "Segoe UI",system-ui,sans-serif; display:grid; grid-template-rows:1fr auto }
+  .fit { min-height:0; display:grid; place-items:center; container-type:size }
+  canvas { display:block; width:min(100cqw, 177.78cqh); aspect-ratio:176/99; image-rendering:pixelated }
+  p { margin:0; padding:8px 14px; min-height:1.5em; color:#f2cbb1 } p:empty { display:none }
+</style>
+<div class="fit"><canvas id="stage"></canvas></div>
+<p id="note" role="status">Connecting...</p>
+<script type="module">
+import { createCompanion, OUTFITS } from "./companion.js";
+const asked = new URLSearchParams(location.search).get("outfit"), outfit = asked in OUTFITS ? asked : "rose-hoodie";   // live.html?outfit=plum
+const c = window.companion = createCompanion(document.getElementById("stage"), { voice: true, outfit });
+const note = document.getElementById("note"), feed = new EventSource("/events");
+let greeted = false;
+feed.onmessage = (e) => {
+  const m = JSON.parse(e.data);
+  if ("meter" in m) note.textContent = m.meter ? "" : "Waiting for the sound meter...";
+  if (m.state) c.set(m.state);
+  if ("level" in m) c.level(m.level);
+  if (!greeted) { greeted = true; c.set("greeting"); }
+};
+feed.onerror = () => { note.textContent = "Not connected. Start it with: node bridge/server.mjs"; };
+</script>
+</html>

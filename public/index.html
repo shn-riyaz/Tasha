@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<link rel="icon" href="icon.png">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Companion animations</title>
+<style>
+  :root { --ink:#31142f; --plum:#4e2644; --cream:#fff3e4; --pink:#e32272; --line:#6f3e48; }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--ink); color:var(--cream); font:15px/1.5 "Segoe UI",system-ui,sans-serif }
+  main { max-width:1080px; margin:0 auto; padding:28px 20px 48px }
+  canvas { display:block; width:100%; image-rendering:pixelated; aspect-ratio:176/99 }
+  .top { display:grid; grid-template-columns:minmax(0,768px) minmax(220px,1fr); gap:24px; align-items:start }
+  .stage { border:4px solid var(--plum) }
+  h1 { font-size:22px; margin:0 0 4px } h2 { font-size:16px; margin:32px 0 12px }
+  p { margin:0 0 16px; color:#f2cbb1 }
+  output { display:block; font:600 26px/1.2 Consolas,monospace; margin:0 0 4px }
+  #log { font:13px/1.5 Consolas,monospace; min-height:3em; margin:0 0 20px; overflow-wrap:anywhere }
+  button { font:inherit; color:inherit; background:var(--plum); border:2px solid var(--line); cursor:pointer; padding:8px 14px }
+  button:hover { border-color:var(--cream) } :focus-visible { outline:3px solid #ffd45e; outline-offset:2px }
+  #sip { width:100%; margin-top:8px } #play { background:var(--pink); border-color:var(--pink); font-weight:600; width:100% }
+  label { display:block; margin-top:20px } select { font:inherit; color:inherit; background:var(--plum); border:2px solid var(--line); padding:6px 8px; width:100% } input { width:100%; accent-color:var(--pink) }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:14px }
+  .grid button { padding:0; text-align:left } .grid span { display:block; padding:6px 10px }
+  .grid [aria-pressed=true] { border-color:#ffd45e }
+  @media (max-width:760px) { .top { grid-template-columns:1fr } }
+</style>
+<main>
+  <div class="top">
+    <canvas id="stage" class="stage"></canvas>
+    <div>
+      <h1>Companion animations</h1>
+      <p>Twelve states for a voice chat with Claude.</p>
+      <output id="state">idle</output>
+      <div id="log">Pick a state below, or play a conversation.</div>
+      <button id="play">Play a sample conversation</button>
+      <button id="sip">Sip coffee</button>
+      <label>Outfit <select id="outfit"></select></label>
+      <label>Voice level (mouth and sound bars)<input id="level" type="range" min="0" max="100" value="0"></label>
+    </div>
+  </div>
+  <h2>All states</h2>
+  <div class="grid" id="grid"></div>
+</main>
+<script type="module">
+import { createCompanion, STATES, ANIMATIONS, OUTFITS } from "./companion.js";
+const $ = (id) => document.getElementById(id), tiles = {};
+const mark = (s) => { $("state").value = s; for (const k in tiles) tiles[k].setAttribute("aria-pressed", k === s); };
+const c = createCompanion($("stage"), { voice: true, onState: mark });
+window.companion = c;
+const all = [c];
+
+for (const s of STATES) {
+  const b = document.createElement("button"), cv = document.createElement("canvas"), n = document.createElement("span");
+  n.textContent = s; b.append(cv, n); $("grid").append(b); tiles[s] = b;
+  const t = createCompanion(cv, { sleepAfter: Infinity, explainAfter: Infinity }); t.set(s); all.push(t);
+  const { once } = ANIMATIONS[s];                 // restart one-shot states just before they end
+  if (once) setInterval(() => t.set(s), once - 100);
+  b.onclick = () => { stop(); $("log").textContent = `companion.set("${s}")`; c.set(s); };
+}
+for (const o in OUTFITS) $("outfit").add(new Option(o.replace("-", " "), o));
+$("sip").onclick = () => { stop(); if (!["idle", "thinking", "working"].includes(c.state)) c.set("idle"); setTimeout(() => c.sip(), 500); };
+$("outfit").onchange = (e) => all.forEach((x) => x.wear(e.target.value));
+mark("idle");
+
+// The same event shapes `claude --output-format stream-json` prints, on a timer. No backend is running here.
+const ev = (event) => ({ type: "stream_event", event });
+const tool = (name) => ev({ type: "content_block_start", content_block: { type: "tool_use", name } });
+const SAMPLE = [
+  [0, "system / init", () => c.handle({ type: "system", subtype: "init" })],
+  [2100, "microphone opens", () => c.listen(true)],
+  [5200, "microphone closes, prompt sent", () => c.listen(false)],
+  [7600, "tool_use: Read", () => c.handle(tool("Read"))],
+  [10400, "control_request: can_use_tool", () => c.handle({ type: "control_request", request: { subtype: "can_use_tool" } })],
+  [13000, "tool_use: Bash", () => c.handle(tool("Bash"))],
+  [16200, "speech starts", () => c.speak(true)],
+  [23500, "result: success", () => c.handle({ type: "result", is_error: false })],
+  [24200, "speech ends", () => c.speak(false)],
+];
+let timers = [];
+function stop() { timers.forEach(clearTimeout); timers = []; $("play").textContent = "Play a sample conversation"; }
+$("play").onclick = () => {
+  if (timers.length) return stop();
+  $("play").textContent = "Stop";
+  timers = SAMPLE.map(([ms, label, run]) => setTimeout(() => { $("log").textContent = label; run(); }, ms));
+  timers.push(setTimeout(stop, 27000));
+};
+let lvl;
+$("level").oninput = (e) => { clearInterval(lvl); const v = e.target.value / 100; c.level(v); if (v) lvl = setInterval(() => c.level(v), 200); };
+</script>
+</html>

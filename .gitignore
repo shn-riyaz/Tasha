@@ -1,0 +1,9 @@
+# The link to your own Claude session
+bridge/session.txt
+.claude/settings.local.json
+
+__pycache__/
+node_modules/
+
+# Reference taken from another project
+art/source/style-mira.png

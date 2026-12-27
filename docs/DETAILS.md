@@ -1,0 +1,46 @@
+# How it works
+
+A pixel character that acts out a voice call with Claude. Claude's desktop app holds the conversation, in the voice you pick there; she shows what is going on.
+
+## Use it
+
+Press **Ctrl+Alt+T** (or double-click *Talk to Tasha* on the desktop). It starts her server, opens her window and presses **Talk to Claude** in the companion's own session. Press it again to end the call and close her; the server then stops by itself.
+
+- Every call goes to the same session, the one linked in `bridge/session.txt`, so the conversation carries on. The script opens it wherever the app happens to be. `session.txt` is yours alone and not in git: copy `bridge/session.example.txt` to it and paste your link. To use another session, change the link; it should be a session in this folder, for the work animations.
+- Set it up, or change the keys: `powershell -ExecutionPolicy Bypass -File bridge\install-hotkey.ps1 -Keys "Ctrl+Alt+T"`.
+- `bridge/toggle.ps1` finds the app's buttons by name ("Talk to Claude", "End call"), so a renamed button or a non-English app needs a change there. Its log is `%TEMP%\companion-toggle.log`.
+- By hand: `node bridge/server.mjs`, then open http://localhost:5189.
+
+She follows two things:
+
+- **Sound**, from Windows' own per-app volume meters (`bridge/AudioMeter.cs`). They show how loud the Claude app is and whether it has the microphone open. Nothing is recorded.
+- **Work**, from the Claude Code hooks in `.claude/settings.json`: thinking, tools, permission requests, finished or failed. The server keeps only event and tool names.
+
+A call in the Chat tab works too, but only by sound: hooks exist only in Code sessions opened in this folder.
+`bridge/conductor.mjs` turns both into her states. Test it with `node --test bridge/conductor.test.mjs`.
+Settings: `COMPANION_PORT` (also change the address in `.claude/settings.json`), `COMPANION_APP` (process to follow, default `Claude`).
+
+## Animations
+
+A pixel companion for a voice conversation with Claude: 12 states, 4 frames each, 64x80 px.
+
+| State | Shown when |
+|---|---|
+| greeting | the session starts (`system/init`, first time only) |
+| idle, sleeping | nothing is happening; asleep after 90 s |
+| listening | the microphone is open: `listen(true)` |
+| thinking | Claude is thinking or waiting for the model |
+| reading | Claude uses a read, search or fetch tool |
+| working | Claude uses any other tool (Bash, Edit, ...) |
+| asking | Claude needs permission (`control_request: can_use_tool`) |
+| talking, explaining | speech is playing: `speak(true)`; explaining after 5 s |
+| success, error | the turn ends (`result`), or a tool is denied |
+
+- Coffee: every 25 to 55 seconds she may take a sip while idle, thinking or working (`SIP` in `public/companion.js`, poses added by `tools/sip.py`). Listening, talking or a question ends it at once. A new outfit needs its own sip poses in `tools/sip.py`; without them she just skips it.
+- Outfits: `OUTFITS` in `public/companion.js` lists them; the default is the rose hoodie. `live.html?outfit=plum` shows the original top. To add one: have Gemini dress `art/source/poses-for-outfit.png`, save it as `art/source/poses-<name>.png`, run `python tools/dress.py <name>` and add it to `OUTFITS`.
+- `public/companion.js`: which state she is in, and the event mapping. Usage is at the top of the file.
+- `public/stage.js`: how it looks. The lo-fi room with rain, steam and lamp (`paintRoom`), her head, hair and breathing (`move`, `shade`), and one small cue per state (`FX`).
+- `public/sprites/room.png`: the room, 176x99 px, made from `art/source/room.png` (Gemini) by `tools/build_room.py`.
+- `public/sprites/companion.png`: the atlas, one row per state in the order of `STATES`.
+- `public/index.html`: preview. Run `python -m http.server 5188 -d public` and open http://localhost:5188.
+- `art/source/`: the three Gemini sheets and the references. Rebuild the atlases with `python tools/build_sprites.py`, then `python tools/dress.py rose-hoodie`, then `python tools/sip.py` (needs Pillow and NumPy).
