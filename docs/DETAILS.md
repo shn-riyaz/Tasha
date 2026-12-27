@@ -14,10 +14,18 @@ Press **Ctrl+Alt+T** (or double-click *Talk to Tasha* on the desktop). It starts
 She follows two things:
 
 - **Sound**, from Windows' own per-app volume meters (`bridge/AudioMeter.cs`). They show how loud the Claude app is and whether it has the microphone open. Nothing is recorded.
-- **Work**, from the Claude Code hooks in `.claude/settings.json`: thinking, tools, permission requests, finished or failed. The server keeps only event and tool names.
+- **Work**, from the Claude Code hooks in `.claude/settings.json`: what it is doing, permission requests, finished or failed.
+
+What she tells you:
+
+- **What Claude is doing**: "reading stage.js", "running the tests", "searching the code".
+- **When it needs your OK**: the lamp turns amber and she says what for. After 15 seconds she knocks, after 45 she comes right up to the glass, and after 4 minutes she lets it be. The window title says so too. She stops the moment you answer; for commands she knows because the shell starts (`bridge/AudioMeter.cs`).
+- **When a task is finished**: a note with the files changed and the time taken. It stays on the wall until the next task.
+
+**Privacy.** `bridge/describe.mjs` decides what may be shown: file names without their folders, website names, and Claude's one-line description of a command. The command itself, file contents, prompts and replies are dropped at once. Names stay in memory on this PC; nothing is saved or sent. Press **H** in her window to hide them when you share your screen.
 
 A call in the Chat tab works too, but only by sound: hooks exist only in Code sessions opened in this folder.
-`bridge/conductor.mjs` turns both into her states. Test it with `node --test bridge/conductor.test.mjs`.
+`bridge/conductor.mjs` turns both into her states. Test it with `node --test bridge/conductor.test.mjs bridge/describe.test.mjs`.
 Settings: `COMPANION_PORT` (also change the address in `.claude/settings.json`), `COMPANION_APP` (process to follow, default `Claude`).
 
 ## Animations

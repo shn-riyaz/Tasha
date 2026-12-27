@@ -48,7 +48,7 @@ public static class Win {
     IntPtr found = IntPtr.Zero;
     EnumWindows((h, l) => {
       var t = new StringBuilder(64); GetWindowText(h, t, 64); var c = new StringBuilder(64); GetClassName(h, c, 64);
-      if (IsWindowVisible(h) && t.ToString() == "Companion" && c.ToString().StartsWith("Chrome_WidgetWin")) found = h;
+      if (IsWindowVisible(h) && (t.ToString() == "Companion" || t.ToString().StartsWith("Companion: ")) && c.ToString().StartsWith("Chrome_WidgetWin")) found = h;
       return true;
     }, IntPtr.Zero);
     return found;

@@ -4,9 +4,9 @@ import { createConductor } from "./conductor.mjs";
 
 function rig() {
   const seen = []; let now = 1000;
-  const c = createConductor((m) => seen.push(m.state));
+  const c = createConductor((m) => m.state && seen.push(m.state));
   return { seen, c, run(ms, open, mic, speaker) { for (let t = 0; t < ms; t += 50) { now += 50; c.audio(open, mic, speaker, now); } },
-    hook(name, tool, sub) { c.hook({ name, tool, sub }, now); } };
+    hook(name, tool, sub) { c.hook({ name, tool, sub }, now); }, allowed() { c.allowed(now); } };
 }
 
 test("a spoken exchange", () => {
@@ -21,9 +21,9 @@ test("short pauses while Claude speaks do not interrupt her", () => {
 });
 test("tools, permission and a finished task", () => {
   const r = rig(); r.run(500, true, 0, 0); r.seen.length = 0;
-  r.hook("UserPromptSubmit"); r.hook("PreToolUse", "Read"); r.hook("PostToolUse", "Read"); r.hook("PermissionRequest", "Bash");
-  r.hook("PreToolUse", "Bash"); r.hook("PostToolUse", "Bash"); r.run(500, true, 0, 0.2); r.hook("Stop"); r.run(1500, true, 0, 0);
-  assert.deepEqual(r.seen, ["thinking", "reading", "thinking", "asking", "working", "thinking", "talking", "listening", "success"]);
+  r.hook("UserPromptSubmit"); r.hook("PreToolUse", "Read"); r.hook("PostToolUse", "Read");
+  r.hook("PreToolUse", "Bash"); r.hook("PermissionRequest", "Bash"); r.run(1000, true, 0, 0); r.allowed(); r.hook("PostToolUse", "Bash"); r.run(500, true, 0, 0.2); r.hook("Stop"); r.run(1500, true, 0, 0);
+  assert.deepEqual(r.seen, ["thinking", "reading", "thinking", "working", "asking", "working", "thinking", "talking", "listening", "success"]);
 });
 test("a failed tool shows the error, a subagent shows nothing", () => {
   const r = rig(); r.hook("UserPromptSubmit"); r.hook("PreToolUse", "Bash"); r.hook("PreToolUse", "Read", true); r.hook("PostToolUseFailure", "Bash");
@@ -38,4 +38,46 @@ test("steady background noise is not you speaking", () => {
 test("she stops waiting if no reply comes", () => {
   const r = rig(); r.run(500, true, 0, 0); r.run(1000, true, 0.4, 0); r.run(23000, true, 0, 0);
   assert.equal(r.c.state, "listening"); assert.ok(r.seen.includes("thinking"));
+});
+
+const SAY = { icon: "run", verb: "running", what: "Rebuild", plain: "a command" };
+function talk() {
+  const out = []; let now = 1000; const c = createConductor((m) => out.push(m));
+  return { out, c, wait(ms) { for (let t = 0; t < ms; t += 50) { now += 50; c.audio(false, 0, 0, now); } }, hook(name, o = {}) { c.hook({ name, ...o }, now); }, allowed() { c.allowed(now); },
+    states: () => out.filter((m) => m.state).map((m) => m.state), last: (k) => out.filter((m) => k in m).at(-1)?.[k] };
+}
+test("asks until the command is allowed, then shows the work", () => {
+  const r = talk(); r.hook("UserPromptSubmit"); r.hook("PreToolUse", { tool: "Bash", say: SAY }); r.hook("PermissionRequest", { tool: "Bash", say: SAY });
+  r.wait(2000); assert.equal(r.c.state, "asking"); assert.equal(r.last("ask").what, "Rebuild");
+  r.allowed(); assert.equal(r.c.state, "working"); assert.equal(r.last("ask"), null); assert.equal(r.last("doing").what, "Rebuild");
+});
+test("a refusal ends the question", () => {
+  const r = talk(); r.hook("UserPromptSubmit"); r.hook("PreToolUse", { tool: "Bash", say: SAY }); r.hook("PermissionRequest", { tool: "Bash", say: SAY }); r.wait(5000);
+  r.hook("Stop"); r.wait(300); assert.equal(r.last("ask"), null); assert.notEqual(r.c.state, "asking"); assert.ok(!r.states().includes("success"));
+});
+test("a request settled at once never bothers you", () => {
+  const r = talk(); r.hook("UserPromptSubmit"); r.hook("PermissionRequest", { tool: "Edit", say: SAY }); r.wait(400); r.hook("PostToolUse", { tool: "Edit" }); r.wait(2000);
+  assert.ok(!r.states().includes("asking")); assert.ok(!r.out.some((m) => m.ask));
+});
+test("a helper's question reaches you, its work does not end it", () => {
+  const r = talk(); r.hook("UserPromptSubmit"); r.hook("PreToolUse", { tool: "Agent", say: SAY }); r.hook("PermissionRequest", { tool: "Write", sub: true, say: SAY }); r.wait(1500);
+  assert.equal(r.c.state, "asking"); r.hook("PostToolUse", { tool: "Read" }); assert.equal(r.last("ask")?.what, "Rebuild");
+  r.hook("PostToolUse", { tool: "Write", sub: true }); assert.equal(r.last("ask"), null);
+});
+test("the idle notice does not hide an open question", () => {
+  const r = talk(); r.hook("UserPromptSubmit"); r.hook("PermissionRequest", { tool: "Bash", say: SAY }); r.wait(1500); r.hook("Idle"); assert.equal(r.c.state, "asking");
+});
+test("the note counts changed files once and the time taken", () => {
+  const r = talk(); r.hook("UserPromptSubmit"); for (const file of ["a", "b", "a"]) { r.hook("PreToolUse", { tool: "Edit", say: SAY }); r.wait(2000); r.hook("PostToolUse", { tool: "Edit", file }); }
+  r.hook("Stop"); r.wait(200); assert.deepEqual(r.last("note"), { files: 2, seconds: 6 }); r.hook("UserPromptSubmit"); assert.equal(r.last("note"), null);
+});
+test("a quick question leaves no note", () => { const r = talk(); r.hook("UserPromptSubmit"); r.hook("PreToolUse", { tool: "Read", say: SAY }); r.wait(2000); r.hook("PostToolUse", { tool: "Read" }); r.hook("Stop"); r.wait(200); assert.ok(!r.last("note")); });
+test("another tool running alongside does not hide the question", () => {
+  const r = talk(); r.hook("UserPromptSubmit"); r.hook("PreToolUse", { tool: "Bash", say: SAY }); r.hook("PermissionRequest", { tool: "Bash", say: SAY });
+  r.hook("PreToolUse", { tool: "Read", say: SAY }); r.hook("PostToolUse", { tool: "Read" }); r.wait(1500); assert.equal(r.c.state, "asking");
+});
+test("another session in the folder does not answer for this one", () => {
+  const r = talk(); r.hook("UserPromptSubmit", { session: "a" }); r.hook("PermissionRequest", { tool: "Bash", say: SAY, session: "a" }); r.wait(3000);
+  for (const name of ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"]) r.hook(name, { tool: "Bash", session: "b" });
+  assert.equal(r.c.state, "asking"); r.hook("PostToolUse", { tool: "Bash", session: "a" }); assert.notEqual(r.c.state, "asking");
 });

@@ -1,5 +1,7 @@
 // Reads Windows' own per-app volume meters (the ones in the Volume mixer). It never records any sound:
 // a meter gives one number from 0 to 1 per app, for speakers and for microphones.
+// It can also tell when a waiting command was allowed: "watch <port>" on its input names the claude process at the
+// other end of that connection, and "ran" is printed as soon as that process starts a new shell.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -80,13 +82,61 @@ public static class AudioMeter
         return found;
     }
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct Entry { public uint Size, Usage, Pid; public IntPtr Heap; public uint Module, Threads, Parent; public int Priority; public uint Flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Exe; }
+    [DllImport("kernel32", SetLastError = true)] static extern IntPtr CreateToolhelp32Snapshot(uint what, uint pid);
+    [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern bool Process32FirstW(IntPtr h, ref Entry e);
+    [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern bool Process32NextW(IntPtr h, ref Entry e);
+    [DllImport("kernel32")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("iphlpapi")] static extern uint GetExtendedTcpTable(IntPtr table, ref int size, bool sort, int family, int kind, uint reserved);
+
+    static uint OwnerOf(int port)
+    {
+        int size = 0; GetExtendedTcpTable(IntPtr.Zero, ref size, false, 2, 5, 0);
+        var table = Marshal.AllocHGlobal(size += 4096);
+        try
+        {
+            if (GetExtendedTcpTable(table, ref size, false, 2, 5, 0) != 0) return 0;
+            int rows = Marshal.ReadInt32(table);
+            for (int i = 0; i < rows; i++)                          // state, address, port, address, port, pid
+            {
+                int at = 4 + i * 24, p = Marshal.ReadInt32(table, at + 8);
+                if ((((p & 0xff) << 8) | ((p >> 8) & 0xff)) == port) { int pid = Marshal.ReadInt32(table, at + 20); if (pid != 0) return (uint)pid; }
+            }
+            return 0;
+        }
+        finally { Marshal.FreeHGlobal(table); }
+    }
+
+    static HashSet<uint> ShellsOf(uint parent)
+    {
+        var found = new HashSet<uint>(); var h = CreateToolhelp32Snapshot(2, 0);
+        var e = new Entry(); e.Size = (uint)Marshal.SizeOf(typeof(Entry));
+        for (bool ok = Process32FirstW(h, ref e); ok; ok = Process32NextW(h, ref e))
+            if (e.Parent == parent && Array.IndexOf(new[] { "bash.exe", "powershell.exe", "pwsh.exe", "cmd.exe" }, e.Exe.ToLowerInvariant()) >= 0) found.Add(e.Pid);
+        CloseHandle(h);
+        return found;
+    }
+
+    static volatile string order;
+    static void Listen() { string line; while ((line = Console.In.ReadLine()) != null) order = line.Trim(); }
+
     /// Prints "<mic open 0|1> <mic level> <speaker level>" 20 times a second until the reader goes away.
     public static void Run(string app)
     {
         var sessions = new List<Session>();
+        uint watched = 0; HashSet<uint> before = null;
+        new Thread(Listen) { IsBackground = true }.Start();
         for (int tick = 0; ; tick++)
         {
             if (tick % 20 == 0) sessions = Find(app);              // look for new audio streams once a second
+            var now = order; order = null;
+            if (now != null)
+            {
+                int port; watched = now.StartsWith("watch ") && int.TryParse(now.Substring(6), out port) ? OwnerOf(port) : 0;
+                if (watched != 0) before = ShellsOf(watched);
+            }
+            else if (watched != 0 && tick % 6 == 0 && !ShellsOf(watched).IsSubsetOf(before)) { watched = 0; Console.Out.WriteLine("ran"); }
             bool open = false; float mic = 0, speaker = 0;
             foreach (var s in sessions)
             {

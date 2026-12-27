@@ -3,7 +3,9 @@
  *   GET  /live.html   the companion
  *   GET  /events      its live feed (server-sent events): {state} and {level}
  *   POST /hook        Claude Code hooks from .claude/settings.json
- * Only event and tool names are kept from hooks: no prompts, replies or file contents. Listens on this PC only.
+ * From hooks it keeps event and tool names, file names, and Claude's one-line description of a command (describe.mjs).
+ * They stay in memory on this PC, are shown only on her page, and are never written down or sent anywhere. Prompts,
+ * replies, commands and file contents are dropped at once. Listens on this PC only.
  */
 import http from "node:http";
 import { readFile } from "node:fs/promises";
@@ -12,6 +14,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { createConductor } from "./conductor.mjs";
+import { changedFile, describe } from "./describe.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(here, "..", "public");
@@ -23,15 +26,18 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
 const AUTOSTOP = process.env.COMPANION_AUTOSTOP === "1";   // started by the key combination: stop when her window closes
 
 const pages = new Set();
-let meterOk = false, levels = { mic: 0, speaker: 0 };
+let meter = null, meterOk = false, levels = { mic: 0, speaker: 0 };
 const send = (msg) => { for (const res of pages) res.write(`data: ${JSON.stringify(msg)}\n\n`); };
 const conductor = createConductor(send);
 
 function startMeter() {
   const ps = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(here, "meter.ps1"), "-App", APP],
-    { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  meter = ps;
+  ps.stdin.on("error", () => { });
   let wasLevel = 0;
   createInterface({ input: ps.stdout }).on("line", (line) => {
+    if (line.trim() === "ran") { conductor.allowed(performance.now()); return; }
     const m = /^([01]) ([\d.]+) ([\d.]+)$/.exec(line.trim());
     if (!m) return;
     if (!meterOk) { meterOk = true; send({ meter: true }); }
@@ -52,20 +58,23 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === "POST" && url.pathname === "/hook") {
     if (req.headers.origin) { res.writeHead(403).end(); return; }      // a web page, not Claude Code
-    const chunks = []; let size = 0;
+    const chunks = [], port = req.socket.remotePort; let size = 0;
     for await (const c of req) { size += c.length; if (size <= 5e6) chunks.push(c); }
     res.writeHead(200, { "content-type": "application/json" }).end("{}");   // never influences Claude
     try {
       const e = JSON.parse(Buffer.concat(chunks));
       const name = e.hook_event_name === "Notification" ? (e.notification_type === "idle_prompt" ? "Idle" : "") : e.hook_event_name;
-      if (name) conductor.hook({ name, tool: e.tool_name, sub: Boolean(e.agent_id) }, performance.now());
+      if (!name) return;
+      const tool = e.tool_name, call = /^(PreToolUse|PermissionRequest)$/.test(name);
+      conductor.hook({ name, tool, sub: Boolean(e.agent_id), session: e.session_id, say: call ? describe(tool, e.tool_input) : null, file: changedFile(tool, e.tool_input) }, performance.now());
+      if (name === "PermissionRequest" && /^(Bash|PowerShell)$/.test(tool)) meter?.stdin.write(`watch ${port}\n`);
     } catch { /* oversized or not JSON: skip it */ }
     return;
   }
   if (req.method !== "GET") { res.writeHead(405).end(); return; }
   if (url.pathname === "/events") {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
-    res.write(`data: ${JSON.stringify({ meter: meterOk, state: conductor.state })}\n\n`);
+    res.write(`data: ${JSON.stringify({ meter: meterOk, state: conductor.state, ...conductor.now })}\n\n`);
     pages.add(res);
     req.on("close", () => {
       pages.delete(res);

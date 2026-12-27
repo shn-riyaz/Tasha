@@ -35,6 +35,7 @@
       <div id="log">Pick a state below, or play a conversation.</div>
       <button id="play">Play a sample conversation</button>
       <button id="sip">Sip coffee</button>
+      <label>Show a job <select id="job"><option value="">pick one to try</option></select></label>
       <label>Gesture <select id="act"><option value="">pick one to try</option></select></label>
       <label>Outfit <select id="outfit"></select></label>
       <label>Voice level (mouth and sound bars)<input id="level" type="range" min="0" max="100" value="0"></label>
@@ -63,6 +64,19 @@ for (const s of STATES) {
 for (const o in OUTFITS) $("outfit").add(new Option(o.replace("-", " "), o));
 for (const p of POSES) $("act").add(new Option(p, p));
 $("act").onchange = (e) => { if (e.target.value) { stop(); c.act(e.target.value, 4000); } };
+const JOBS = {
+  "reading a file": ["reading", { icon: "read", verb: "reading", what: "stage.js", plain: "a file" }], "searching": ["reading", { icon: "search", verb: "searching", what: "the code", plain: "the code" }],
+  "editing": ["working", { icon: "edit", verb: "editing", what: "conductor.mjs", plain: "a file" }], "running tests": ["working", { icon: "test", verb: "running", what: "the tests", plain: "the tests" }],
+  "running a command": ["working", { icon: "run", verb: "running", what: "Rebuild the sprite atlas", plain: "a command" }],
+};
+for (const j in JOBS) $("job").add(new Option(j, j));
+for (const j of ["needs your OK", "finished, with a note"]) $("job").add(new Option(j, j));
+$("job").onchange = ({ target: { value } }) => {
+  stop(); c.asking(null); c.note(null); c.doing(null);
+  if (JOBS[value]) { c.doing(JOBS[value][1]); c.set(JOBS[value][0]); }
+  else if (value === "needs your OK") { c.asking(JOBS["running a command"][1]); c.set("asking"); }
+  else if (value) { c.note({ files: 6, seconds: 252 }); c.set("success"); }
+};
 $("sip").onclick = () => { stop(); if (!["idle", "thinking", "working"].includes(c.state)) c.set("idle"); setTimeout(() => c.sip(), 500); };
 $("outfit").onchange = (e) => all.forEach((x) => x.wear(e.target.value));
 mark("idle");

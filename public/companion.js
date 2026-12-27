@@ -8,6 +8,10 @@
  *   c.speak(true)        speech playback started / ended (voice mode)
  *   c.level(0.6)         loudness 0-1 of whoever is talking; drives the mouth and the sound bars
  *   c.set("thinking")    any state directly
+ *   c.doing(words)       what Claude is working on, shown in her bubble: { icon, verb, what, plain } or null
+ *   c.asking(words)      what needs your OK; she gets more insistent until it is null
+ *   c.note({ files, seconds })   a finished task; she holds the note up, then pins it to the wall. null takes it down
+ *   c.discreet(true)     leave names out of the bubbles
  *   c.sip()              a sip of coffee now (she also takes one by herself every half minute or so)
  *   c.wear("plum")       change clothes; see OUTFITS
  */
@@ -58,6 +62,11 @@ const ACTS = {
   success: { rest: [1200, 1200], first: 0, chain: 0, acts: [["cheer", 2600, 2600, 1]], chance: 0.5 },
 };
 // How the eyes behave in a pose: 1 half closed, 2 closed, 3 glancing aside. Others look at you and blink.
+// What she does with her hands for a kind of work: [pose, prop].
+const HANDS = { search: ["pinch", "glass"], edit: ["write"], plan: ["write"] };
+const WORDS_MS = 900;           // shortest time a label stays, so quick steps can be read
+const KNOCK_MS = 15000, NEAR_MS = 45000, CALM_MS = 240000;     // waiting for your OK: she knocks, comes closer, then lets it be
+const NOTE_MS = 6000;           // how long she holds up the finished note
 const EYES = { write: 1, type: 1, page: 1, gaze: 3 };
 const between = (a, b) => a + Math.random() * (b - a);
 const SIP = [[0, 420], [1, 650], [2, 1500], [1, 600], [2, 1100], [1, 900], [0, 420]];
@@ -80,6 +89,18 @@ export function createCompanion(canvas, { outfit = "rose-hoodie",
   let raf = 0, lastStep = -1, sipFrom = null, nextSip = performance.now() + untilNextSip();
   let act = null, lastAct = null, actUntil = 0, mouth = 0, mouthAt = 0, blinkAt = 2000, hasPoses = false;
 
+  let working = null, wants = null, wantedAt = 0, wordsNow = null, wordsAt = -1e9, done = null, hideNames = false;
+  /** The label to show now. Each one stays long enough to read, so the shown one may lag behind the real one. */
+  function words(now) {
+    const next = state === "asking" ? wants : state === "working" || state === "reading" ? working : null;
+    if (next !== wordsNow && (!next || !wordsNow || state === "asking" || now - wordsAt > WORDS_MS)) { wordsNow = next; wordsAt = now; }
+    return wordsNow && hideNames ? { ...wordsNow, what: wordsNow.plain } : wordsNow;
+  }
+  function urgency(now) {
+    if (state !== "asking" || !wants) return 0;
+    const t = now - wantedAt;
+    return t > CALM_MS ? 0 : t > NEAR_MS ? 2 : t > KNOCK_MS ? 1 : 0;
+  }
   function show(next, now) {
     pending = null;
     if (next === state) { if (ANIMATIONS[next].once) since = now; return; }
@@ -165,8 +186,13 @@ export function createCompanion(canvas, { outfit = "rose-hoodie",
     const a = ANIMATIONS[state], t = now - since, still = reduce.matches;
     // Without a real voice level, talking gets a made-up one so she still moves like speech.
     const level = now - measured < 400 ? loud : a.mouth ? 0.35 + 0.35 * Math.abs(Math.sin(now / 170) * Math.sin(now / 610)) : state === "listening" ? 0.35 : 0;
-    const look = { next: state, frame: still ? 0 : a.seq[Math.floor(t / a.ms) % a.seq.length], now, t, level, still, scene };
-    if (!still) {
+    const look = { note: done, words: words(now), level3: urgency(now), next: state, frame: still ? 0 : a.seq[Math.floor(t / a.ms) % a.seq.length], now, t, level, still, scene };
+    const hands = !still && hasPoses && (state === "working" || state === "reading") ? HANDS[look.words?.icon] : null;
+    if (hands) {
+      look.pose = POSES.indexOf(hands[0]); look.prop = hands[1] ?? null; look.laptop = state === "working" && hands[0] !== "write";
+      look.eyes = blinking(now) ? 2 : hands[0] === "write" ? 1 : null;
+    } else if (state === "success" && done && !still && hasPoses) { look.pose = POSES.indexOf("present"); look.eyes = blinking(now) ? 2 : null; look.mouth = null; }
+    else if (!still) {
       if (a.mouth) { look.frame = 0; look.mouth = mouthShape(now); look.eyes = blinking(now) ? 2 : null; }
       if (state === "talking" && !act) look.row = "idle";     // the very face the gestures use, so nothing flickers
       if (act?.startsWith("row:")) { look.row = act.slice(4); look.frame = 0; }
@@ -180,13 +206,13 @@ export function createCompanion(canvas, { outfit = "rose-hoodie",
   }
   function tick(now) {
     const a = ANIMATIONS[state];
-    if (a.once && now - since > a.once) show(base, now);
+    if (a.once && now - since > (state === "success" && done ? NOTE_MS : a.once)) show(base, now);
     else if (pending && now - since >= HOLD_MS) show(pending, now);
     else if (state === "idle" && now - since > sleepAfter) { base = "sleeping"; show("sleeping", now); }
     choreograph(now);
     if (sipFrom !== null) {
       if (!SIP_THROUGH.has(state) || now - sipFrom > SIP_MS) { sipFrom = null; nextSip = now + untilNextSip(); }
-    } else if (now > nextSip && SIP_FROM.has(state) && act === null && now - since > 1500 && !reduce.matches && atlasHasSip()) sipFrom = now;
+    } else if (now > nextSip && SIP_FROM.has(state) && act === null && !working && now - since > 1500 && !reduce.matches && atlasHasSip()) sipFrom = now;
     const step = Math.floor(now / 41);                       // about 24 fps; atlas frames change slower, set by ANIMATIONS
     if (step !== lastStep) { lastStep = step; draw(now); }
     raf = requestAnimationFrame(tick);
@@ -207,6 +233,10 @@ export function createCompanion(canvas, { outfit = "rose-hoodie",
   raf = requestAnimationFrame(tick);
   return {
     set, handle, speak, wear, sip,
+    doing(w) { working = w; },
+    asking(w) { if (w && !wants) wantedAt = performance.now(); wants = w; },
+    note(n) { done = n; },
+    discreet(on) { hideNames = on; },
     /** Try one gesture now: a name from POSES, or "row:<state>". For the preview. */
     act: (name, ms = 3000) => { act = name; actUntil = performance.now() + ms; },
     listen: (on) => set(on ? "listening" : "thinking"),

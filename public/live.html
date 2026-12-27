@@ -9,20 +9,36 @@
   body { background:#31142f; color:#fff3e4; font:15px/1.5 "Segoe UI",system-ui,sans-serif; display:grid; grid-template-rows:1fr auto }
   .fit { min-height:0; display:grid; place-items:center; container-type:size }
   canvas { display:block; width:min(100cqw, 177.78cqh); aspect-ratio:176/99; image-rendering:pixelated }
+  #said { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
   p { margin:0; padding:8px 14px; min-height:1.5em; color:#f2cbb1 } p:empty { display:none }
 </style>
 <div class="fit"><canvas id="stage"></canvas></div>
 <p id="note" role="status">Connecting...</p>
+<div id="said" role="alert"></div>
 <script type="module">
 import { createCompanion, OUTFITS } from "./companion.js";
 const asked = new URLSearchParams(location.search).get("outfit"), outfit = asked in OUTFITS ? asked : "rose-hoodie";   // live.html?outfit=plum
 const c = window.companion = createCompanion(document.getElementById("stage"), { voice: true, outfit });
 const note = document.getElementById("note"), feed = new EventSource("/events");
-let greeted = false;
+const said = document.getElementById("said");
+let greeted = false, waiting = null, finished = null, hidden = localStorage.getItem("hideNames") === "1", noteTimer;
+c.discreet(hidden);
+addEventListener("keydown", (e) => {                    // H hides file names, for when you share your screen
+  if (e.key.toLowerCase() !== "h" || e.ctrlKey || e.altKey || e.metaKey) return;
+  hidden = !hidden; localStorage.setItem("hideNames", hidden ? "1" : "0"); c.discreet(hidden);
+  note.textContent = hidden ? "Names are hidden. Press H to show them." : "Names are shown.";
+  clearTimeout(noteTimer); noteTimer = setTimeout(() => { note.textContent = ""; }, 2500);
+});
 feed.onmessage = (e) => {
   const m = JSON.parse(e.data);
   if ("meter" in m) note.textContent = m.meter ? "" : "Waiting for the sound meter...";
+  if ("doing" in m) c.doing(m.doing);
+  if ("ask" in m) { c.asking(m.ask); waiting = m.ask; }
+  if ("note" in m) { c.note(m.note); finished = m.note; }
   if (m.state) c.set(m.state);
+  // The title shows in the taskbar, so you can tell without looking at her. toggle.ps1 knows it starts with "Companion".
+  document.title = waiting ? "Companion: needs your OK" : finished ? "Companion: done" : "Companion";
+  said.textContent = waiting ? `Claude needs your OK for ${waiting.verb} ${hidden ? waiting.plain : waiting.what}` : "";
   if ("level" in m) c.level(m.level);
   if (!greeted) { greeted = true; c.set("greeting"); }
 };

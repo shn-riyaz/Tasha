@@ -2,9 +2,11 @@
 
 <p align="center">A pixel art companion who acts out your voice calls with Claude.</p>
 
-<p align="center"><img src="docs/tasha.gif" width="704" alt="Tasha at her desk on a rainy night: waving, listening, thinking, typing, talking with her hands, cheering, writing, sipping coffee and stretching"></p>
+<p align="center"><img src="docs/demo.gif" width="704" alt="Tasha at her desk on a rainy night, saying what Claude is doing: reading, searching, editing, running tests. She knocks on the glass when it needs your OK, pins up a note when it is done, talks with her hands and sips her coffee"></p>
 
 Claude's desktop app does the talking. Tasha sits in her lo-fi study room and shows what is going on: she nods while you speak, thinks, types, reads, asks for permission, talks back, and sips her coffee in between.
+
+She is useful too. She says what Claude is working on, knocks on the glass when it needs your OK, and pins up a note when a task is done. File names stay on your PC, and **H** hides them.
 
 ## Start
 
@@ -26,7 +28,7 @@ Just want to see her? Run `node bridge/server.mjs` and open http://localhost:518
 
 | Part | What it does |
 |---|---|
-| `bridge/` | Reads how loud the Claude app is and what Claude Code is doing, and picks her state. No audio is recorded. |
+| `bridge/` | Reads how loud the Claude app is and what Claude Code is doing, and picks her state. No audio is recorded, nothing leaves your PC. |
 | `public/` | Draws her, her room and her movement on a canvas. No dependencies. |
 | `tools/` | Turns the source art into sprites (Python, Pillow, NumPy). |
 
