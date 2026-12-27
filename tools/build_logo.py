@@ -1,4 +1,4 @@
-"""The logo: her, peeking over the word TASHA in pixel letters. Writes docs/logo.png (transparent) and public/icon.png."""
+"""The logo: the word TASHA in pixel letters with her coffee mug on top. Writes docs/logo.png (transparent) and public/icon.png."""
 from pathlib import Path
 from PIL import Image
 
@@ -26,12 +26,11 @@ for x, y in fill:
 
 her = Image.open(ROOT / "public/sprites/companion-rose-hoodie.png")
 mug = Image.open(ROOT / "public/sprites/mug.png")
-bust = her.crop((0, 0, 64, 78))
-logo = Image.new("RGBA", (W + 4, 78 + H - 6))
-logo.alpha_composite(mug, ((W + 4 - 64) // 2 - 1, 69))
-logo.alpha_composite(bust, ((W + 4 - 64) // 2, 0))
-logo.alpha_composite(text, (2, 74))
-# A thin light edge, so her dark hair also reads on dark pages.
+logo = Image.new("RGBA", (W, H + 16))
+logo.alpha_composite(text, (0, 16))
+logo.alpha_composite(mug, (W - 22, 9))                          # standing on the last A
+steam = [(W - 17, 6), (W - 17, 5), (W - 16, 4), (W - 16, 3), (W - 14, 5), (W - 14, 4), (W - 13, 3), (W - 13, 2)]
+# A thin light edge, so the dark outline also reads on dark pages.
 padded = Image.new("RGBA", (logo.width + 2, logo.height + 2)); padded.alpha_composite(logo, (1, 1))
 edge = Image.new("RGBA", padded.size)
 for y in range(padded.height):
@@ -40,6 +39,8 @@ for y in range(padded.height):
                 0 <= x + i < padded.width and 0 <= y + j < padded.height and padded.getpixel((x + i, y + j))[3] for i, j in ((1, 0), (-1, 0), (0, 1), (0, -1))):
             edge.putpixel((x, y), (255, 236, 220, 255))
 edge.alpha_composite(padded)
+for x, y in steam:
+    edge.putpixel((x + 1, y + 1), (214, 176, 170, 255))
 logo = edge.crop(edge.getbbox())
 logo.resize((logo.width * 6, logo.height * 6), Image.NEAREST).save(ROOT / "docs/logo.png", optimize=True)
 
