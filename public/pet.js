@@ -32,23 +32,42 @@ addEventListener("mousedown", (e) => {
 addEventListener("mousemove", (e) => {
   if (!pressed || held || Math.hypot(e.screenX - pressed.x, e.screenY - pressed.y) < 5) return;
   held = true; pet.grab();
-  window.companion?.act("stretch", 60000);                 // arms up while she dangles
+  window.companion?.react("lifted", 60000);                // she puts up with it
+  carry();
 });
+/** How fast her window moves decides how she swings; shaking her makes her dizzy. */
+let shakes = 0, dropped = 0;
+function carry() {
+  let x = screenX, at = performance.now(), way = 0; shakes = 0;
+  const step = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--px")) || 3;
+  const timer = setInterval(() => {
+    const now = performance.now(), speed = (screenX - x) / step / ((now - at) / 1000), turn = Math.abs(speed) > 150 ? Math.sign(speed) : 0;
+    if (turn && way && turn !== way) shakes++;
+    if (turn) way = turn;
+    x = screenX; at = now; window.companion?.carried(held ? speed : 0);
+    if (!held) clearInterval(timer);
+  }, 50);
+}
 addEventListener("mouseup", () => {
   if (pressed && !held) window.companion?.greet();         // only a click
   pressed = null;
   if (!held) return;
-  held = false; window.companion?.act("chin", 1); pet.drop();
+  held = false; dropped = screenY; window.companion?.react("startled", 3000); pet.drop();
 });
 addEventListener("contextmenu", (e) => { e.preventDefault(); pet.menu(); });
 
 addEventListener("tasha", ({ detail: m }) => { if ("full" in m) pet.full(m.full); });
 addEventListener("tasha-status", ({ detail }) => pet.status(detail));
 
+function landed() {
+  if (shakes > 5 || screenY - dropped > 350) window.companion?.react("dizzy", 2800); else window.companion?.react(null);
+  shakes = 0;
+}
+
 pet.on((what, value) => {
   if (what === "scale") document.documentElement.style.setProperty("--px", `${value}px`);
-  if (what === "side") { document.documentElement.style.setProperty("--from", value === "left" ? 0 : 40); window.companion?.facing(value); }
+  if (what === "side") { document.documentElement.style.setProperty("--from", value === "left" ? 0 : 40); body.classList.toggle("flip", value === "left"); window.companion?.facing(value); }
   if (what === "greet") window.companion?.greet();         // her tray icon, or starting her again
   if (what === "names") dispatchEvent(new Event("hide-names"));
-  if (what === "landed") { body.classList.remove("drop"); void body.offsetWidth; body.classList.add("drop"); }
+  if (what === "landed") { body.classList.remove("drop"); void body.offsetWidth; body.classList.add("drop"); landed(); }
 });

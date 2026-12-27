@@ -3,7 +3,7 @@
  */
 import { createCompanion, OUTFITS } from "./companion.js";
 const asked = new URLSearchParams(location.search).get("outfit"), outfit = asked in OUTFITS ? asked : "rose-hoodie";   // pet.html?outfit=plum
-const c = window.companion = createCompanion(document.getElementById("stage"), { voice: true, outfit, scene: false });
+const c = window.companion = createCompanion(document.getElementById("stage"), { voice: true, outfit, scene: false, sleepAfter: 240000 });
 const note = document.getElementById("note"), feed = new EventSource("/events");
 const said = document.getElementById("said");
 let greeted = false, waiting = null, finished = null, hidden = localStorage.getItem("hideNames") === "1", noteTimer;

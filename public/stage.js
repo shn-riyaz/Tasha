@@ -7,6 +7,7 @@
  * a piece only steps once it is well past the halfway point, so nothing shimmers or crawls through her face.
  * The lamp and the window light the two sides of her. One pose dissolves into the next
  * through a dither pattern; her head holds still for it, so only what really changes dissolves, never her face.
+ * On the right half of the screen the whole picture is mirrored, so she faces the middle; words are turned back.
  * The room stays calm on purpose: only rain, steam, the lamp and a few city lights move.
  */
 export const W = 176, H = 99;
@@ -24,8 +25,13 @@ const TILTED = new Set(["success", "sleeping"]);       // atlas rows whose head 
 // The extra gestures, in the order of the poses sheet (tools/poses.py): 6 columns, 80x80 each.
 export const POSES = ["present", "both", "heart", "shrug", "pinch", "clasp",
   "chin", "stretch", "yawn", "write", "tuck", "gaze",
-  "folded", "pen", "cheek", "type", "cheer", "page"];
-const OWN_FACE = new Set(["stretch", "yawn", "cheer", "cheek"]);        // these bring their own eyes and mouth
+  "folded", "pen", "cheek", "type", "cheer", "page",
+  "headphones", "music", "cookie", "phone", "cat", "love",
+  "startled", "lifted", "dizzy", "shy", "nap", "woke",
+  "dance", "wand", "plane", "water", "slump", "please"];
+// Drawn as one piece, as hands touch the head or the head is down: the whole of her leans and bounces instead.
+const RIGID = new Set(["music", "love", "startled", "lifted", "dizzy", "shy", "nap", "woke", "dance", "slump"]);
+const OWN_FACE = new Set(["stretch", "yawn", "cheer", "cheek", "cookie", ...RIGID]);        // these bring their own eyes and mouth
 const BEATS = new Set(["present", "both", "shrug", "pinch"]);           // raised hands lift a pixel on stressed words
 const PENCIL = [29, 61, 44, 75];                                       // the writing hand: x, y, x, y in the 80x80 pose
 
@@ -36,6 +42,8 @@ const CITY = [[5, 54], [9, 59], [25, 55], [30, 58], [34, 51]], MUG = { desk: [4,
 const GLYPH = {
   "?": ["01110", "10001", "00010", "00100", "00000", "00100"], "!": ["1", "1", "1", "1", "0", "1"],
   z: ["1111", "0010", "0100", "1111"], tick: ["0000001", "0000011", "1000110", "1101100", "0111000", "0010000"],
+  note: ["00111", "00101", "00100", "01100", "11100", "11000"], small: ["0010", "0011", "0010", "1110", "1110"],
+  plane: ["000000011", "000001110", "001111110", "111111100", "000110000", "000010000"],
   heart: ["01010", "11111", "11111", "01110", "00100"], bulb: ["0011100", "0101110", "1011111", "1111111", "0111110", "0011100", "0000000", "0011100"],
   bars: ["0000011", "0000011", "0011011", "0011011", "1111011", "1111011", "1111111"], arrow: ["0001000", "0001100", "1111110", "1111111", "1111110", "0001100", "0001000"],
 };
@@ -47,6 +55,7 @@ export function nod(t) {
   return one(0, 620, 1) + (rand(turn + 60) > 0.5 ? one(600, 520, 0.7) : 0);
 }
 
+const NO_HEAD = new Uint8Array(WIDE * TALL);
 const FOLDED = new Set(["idle", "listening", "talking"]);   // rows that differ only in the face
 
 // A tiny 3x5 alphabet for her bubbles, one digit per row, bits left to right.
@@ -85,29 +94,35 @@ export function createStage(ctx, atlas, states, poses = null) {
   const body = { x: 0, vx: 0, y: 0, vy: 0, sway: 0, vSway: 0 };
   const step = { x: 0, y: 0, sway: 0, tip: 0, breath: 0, beat: 0, pencil: 0 };             // the same in whole pixels
   let inRoom = true, flipped = false, heartsAt = -1e9, say = null, sayAt = 0, paper = null, paperAt = 0, urgency = 0, amber = 0;
+  let poseName = "", poseAt = 0, swing = 0, vSwing = 0, tow = 0;     // the gesture shown, and how she dangles when carried
   let last = 0, state = null, picture = "", holding = false, changed = -1e9, loud = 0, dark = 0;
 
   const px = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), Math.max(0, Math.round(w)), Math.max(0, Math.round(h))); };
   const glyph = (n, x, y, c, s = 1) => GLYPH[n].forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] === "1") px(Math.round(x) + i * s, Math.round(y) + j * s, s, s, c); });
+  /** A sign with a right way round (a letter, a music note), kept readable when the picture is mirrored. */
+  const sign = (n, x, y, c) => { ctx.save(); if (flipped) unflip(Math.round(x), GLYPH[n][0].length); glyph(n, x, y, c); ctx.restore(); };
+  const unflip = (x, w) => { ctx.translate(2 * x + w, 0); ctx.scale(-1, 1); };       // turn back what is drawn from x to x + w
   const write = (text, x, y, c) => [...text].forEach((ch, i) => (FONT[ch] ?? (ch === " " ? [] : FONT["-"])).forEach((bits, j) => { for (let b = 0; b < 3; b++) if (bits & (4 >> b)) px(x + i * 4 + b, y + j, 1, 1, c); }));
   /** A bubble with an icon, a verb and what it is about. It grows upwards from `bottom`, and types itself out. */
   const bubble = (x, bottom, { icon, verb, what }, t, colour = ROSE) => {
     const lines = wrap(what), head = verb.toUpperCase(), w = Math.max(head.length * 4 + 9, ...lines.map((l) => l.length * 4 - 1)) + 6, h = 9 + lines.length * 6 + 4;
-    if (!card(x, bottom - h, w, h, pop(t))) return;
+    ctx.save();
+    if (!card(x, bottom - h, w, h, pop(t))) { ctx.restore(); return; }
     ICONS[icon]?.forEach((r, j) => { for (let i = 0; i < 7; i++) if (r[i] === "1") px(x + 3 + i, bottom - h + 3 + j, 1, 1, colour); });
     write(head, x + 13, bottom - h + 3, colour);
     let left = Math.max(0, Math.floor((t - 160) / 16));
     lines.forEach((l, i) => { write(l.slice(0, left), x + 3, bottom - h + 11 + i * 6, INK); left = Math.max(0, left - l.length); });
+    ctx.restore();
   };
   const star = (x, y, r, c) => { r = Math.round(r); px(x, y - r, 1, r * 2 + 1, c); px(x - r, y, r * 2 + 1, 1, c); };
   const card = (x, y, w, h, k) => {                    // a small speech bubble; true once there is room for content
     const cw = Math.round(w * k), ch = Math.round(h * k);
     if (cw < 5 || ch < 5) return false;
     y += h - ch;
-    if (flipped) ctx.translate(62 - 2 * x - w, 0);     // the same bubble, mirrored to her other side; what follows moves along
     px(x + 1, y - 1, cw - 2, ch + 2, INK); px(x - 1, y + 1, cw + 2, ch - 2, INK); px(x, y, cw, ch, INK);
     px(x + 1, y, cw - 2, ch, PAPER); px(x, y + 1, cw, ch - 2, PAPER);
-    px(flipped ? x + w : x - 2, y + ch - 3, 2, 2, PAPER);
+    px(x - 2, y + ch - 3, 2, 2, PAPER);
+    if (flipped) unflip(x, w);                         // the bubble is mirrored, what is written in it is not
     return k > 0.9;
   };
 
@@ -153,6 +168,8 @@ export function createStage(ctx, atlas, states, poses = null) {
     } else if (state === "listening") y = nod(t) * 4;
     else if (state === "sleeping") y = 1 + Math.sin(now / 1500) * 1.4;
     else if (state === "sipping") { x = 0; y = 0; }
+    else if (poseName === "cookie") { x = 0; y = now % 1700 < 1150 && Math.sin(now / 75) > 0 ? 1.6 : 0; }        // chewing, then a pause
+    else if (poseName === "headphones") y = Math.sin(now / 260) > 0.2 ? 1.5 : 0;                                  // nodding along
     else if (state === "success") y = -Math.abs(Math.sin(t / 170)) * 2.6 * Math.exp(-t / 1000);
     else if (state === "error") x = t < 700 ? Math.sin(t / 55) * 1.8 : -0.6;
     else if (state === "working") { x = Math.sin(now / 2900) * 1.1; y = Math.sin(now / 1700) > 0.8 ? 1 : 0; }
@@ -196,8 +213,9 @@ export function createStage(ctx, atlas, states, poses = null) {
       ? (x, y) => (x < 0 || x >= WIDE || y < 0 || y >= TALL ? -1 : ((Math.floor(pose / 6) * TALL + y) * extraWide + (pose % 6) * WIDE + x) * 4)
       : (x, y) => (x < OX || x >= OX + CELL || y < 0 || y >= TALL ? -1 : ((row * TALL + y) * aw + frame * CELL + x - OX) * 4);
     const upright = own ? !OWN_FACE.has(POSES[pose]) : !TILTED.has(states[row]);
-    const mask = headMask(own ? `p${pose}` : `${row}/${frame}`, at, source, upright);
-    heads.now = upright ? mask : null;
+    const rigid = own && RIGID.has(POSES[pose]), worn = own && POSES[pose] === "headphones", purr = own && POSES[pose] === "cat";
+    const mask = rigid ? NO_HEAD : headMask(own ? `p${pose}` : `${row}/${frame}`, at, source, upright && !worn);
+    heads.now = upright && !worn ? mask : null;
     const isHead = (x, y) => x >= 0 && x < WIDE && y >= 0 && y < TALL && mask[y * WIDE + x];
     // Swapped-in eyes and mouths come from the idle and talking rows; they never cover a hand.
     const name = own ? POSES[pose] : "", beats = BEATS.has(name) || (!own && states[row] === "asking") ? step.beat : 0, writes = name === "write" ? step.pencil : 0;
@@ -213,7 +231,7 @@ export function createStage(ctx, atlas, states, poses = null) {
     cell.fill(0);
     for (let y = 0; y < TALL; y++) for (let x = 0; x < WIDE; x++) {                          // body and arms
       const reach = beats && y >= 40 && y < 61 && (x < 25 || x > 56);
-      const sy = reach ? y + 1 : y >= 50 && y < 65 ? y + step.breath : y, neck = y >= 44 && y < 50 && Math.abs(x - OX - 31) < 11;
+      const sy = rigid ? (y < 66 ? y + step.breath : y) : reach ? y + 1 : purr && x > 45 && y > 58 && y < 73 ? y + step.breath : y >= 50 && y < 65 ? y + step.breath : y, neck = y >= 44 && y < 50 && Math.abs(x - OX - 31) < 11;
       if (isHead(x, sy) && !neck) continue;
       const s = at(writes && x >= PENCIL[0] && x < PENCIL[2] && y >= PENCIL[1] && y < PENCIL[3] ? x - writes : x, sy);
       if (s >= 0 && source[s + 3]) copy((y * WIDE + x) * 4, source, s);
@@ -262,7 +280,7 @@ export function createStage(ctx, atlas, states, poses = null) {
     if (scene && state === "asking" && urgency === 2) {         // right up against the glass
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(layer, 0, 0, WIDE, TALL, -14, -16, WIDE * 2, TALL * 2);
-    } else ctx.drawImage(layer, SX - OX, SY + hop);
+    } else stand(look, hop, scene);
     if (look.prop === "glass") {                       // a magnifying glass in the pinched hand, sweeping a little
       const now = look.now, gx = SX + 53 + (Math.sin(now / 420) > 0 ? 1 : 0), gy = SY + 38 + (Math.sin(now / 610) > 0.3 ? 1 : 0);
       for (let i = 0; i < 6; i++) px(gx + 3 + (i >> 1), gy + 5 + i, 2, 1, "#8a5a3c");
@@ -272,13 +290,89 @@ export function createStage(ctx, atlas, states, poses = null) {
     }
   }
 
+  /** Put her on screen, leaning by whole pixels: from the hips when she dances, from the top when she is carried. */
+  function stand({ now, still, duck = 0 }, hop, scene) {
+    const t = now - poseAt, wave = (ms) => Math.sin(now / ms);
+    let lean = 0, lift = 0;
+    if (!still) switch (poseName) {
+      case "dance": lean = 5 * wave(250); lift = -Math.abs(Math.cos(now / 250)) * 3; break;
+      case "music": lean = 3 * wave(480); break;
+      case "dizzy": lean = 4 * wave(330) * Math.max(0.4, 1 - t / 3000); break;
+      case "shy": lean = 1.4 * wave(60) * (now % 900 < 500 ? 1 : 0); break;
+      case "startled": lift = -9 * Math.exp(-t / 220) * Math.abs(Math.cos(t / 90)); lean = t < 700 ? wave(35) : 0; break;
+      case "love": lift = -Math.abs(Math.sin(t / 220)) * 3 * Math.exp(-t / 900); break;
+      case "cheer": lift = -Math.abs(Math.sin(t / 170)) * 4; break;
+      case "please": lift = Math.sin(t / 210) > 0.5 ? 1 : 0; break;
+    }
+    const top = SY + hop + Math.round(lift) + (scene ? 0 : Math.round(duck));
+    if (Math.abs(lean) < 0.5 && Math.abs(swing) < 0.5) { ctx.drawImage(layer, SX - OX, top); return; }
+    const shift = (y) => Math.round(lean * (1 - y / TALL) + swing * (y / TALL) ** 1.4);
+    for (let y = 0; y < TALL;) {
+      const d = shift(y); let end = y + 1;
+      while (end < TALL && shift(end) === d) end++;
+      ctx.drawImage(layer, 0, y, WIDE, end - y, SX - OX + d, top + y, WIDE, end - y);
+      y = end;
+    }
+  }
+
+  // What goes with a gesture. Same coordinates as FX.
+  const ring = (x, y, r, c) => { for (let i = 0; i < r * 8; i++) { const a = i / (r * 8) * Math.PI * 2; px(x + Math.cos(a) * r, y + Math.sin(a) * r, 1, 1, c); } };
+  const notes = (t, n = 3, ms = 2600) => {
+    for (let i = 0; i < n; i++) {
+      const p = t / ms + i / n; if (p < 1 && t < 400) continue;
+      const k = p % 1, id = Math.floor(p) * n + i, away = i % 2 ? 66 : -6;
+      if (k < 0.92) sign(rand(id) > 0.5 ? "note" : "small", away + Math.sin(k * 9 + i) * 3, 38 - k * 38, [ROSE, GOLD, PAPER][id % 3]);
+    }
+  };
+  const rising = (x, y, t, ms, name, c, height = 22) => { const p = (t % ms) / (ms * 0.7); if (p < 1) glyph(name, x + Math.sin(p * 7) * 2, y - p * height, c); };
+  const WITH = {
+    headphones: (t) => notes(t, 2), music: (t) => notes(t), dance: (t) => { notes(t, 5, 2000); },
+    cookie(t) { for (let i = 0; i < 3; i++) { const p = ((t + i * 230) % 1700) / 600; if (p < 1 && t > 300) px(30 + i * 5 + rand(Math.floor(t / 1700) + i) * 3, 64 + p * p * 12, 1, 1, i % 2 ? "#6b3d22" : "#c98f4a"); } },
+    phone(t) {                                         // little likes float off the screen
+      const n = Math.floor(t / 1900); rising(62 + rand(n) * 5, 56, t, 1900, "heart", n % 2 ? ROSE : "#f08ab4", 26);
+    },
+    cat(t) { rising(60, 54, t + 700, 2600, "heart", "#f08ab4", 20); },
+    love(t) { for (let i = 0; i < 3; i++) if (t > i * 420) rising(9 - i * 3, 34, t - i * 420, 1500, "heart", i % 2 ? "#f08ab4" : ROSE, 34); },
+    startled(t) {
+      if (t < 1100) for (let i = -2; i <= 2; i++) { const a = -Math.PI / 2 + i * 0.42, d = 33 + Math.min(3, t / 60); for (let q = 0; q < 4; q++) px(31 + Math.cos(a) * (d + q), 32 + Math.sin(a) * (d + q), 1, 1, GOLD); }
+    },
+    dizzy(t) { for (let i = 0; i < 4; i++) { const a = t / 330 + i * Math.PI / 2; star(31 + Math.cos(a) * 26, 3 + Math.sin(a) * 5, 1, i % 2 ? GOLD : PAPER); } },
+    shy(t) { for (let i = 0; i < 2; i++) { const p = (t / 1100 + i / 2) % 1; px((i ? 48 : 12) + Math.sin(p * 6) * 2, 0 - p * 8, 3 - p * 2, 3 - p * 2, "#f3c6cf"); } },
+    nap(t, now) { for (let i = 0; i < 3; i++) { const p = (now / 5600 + i / 3) % 1; if (p < 0.9) sign("z", 46 + p * 22 + Math.sin(p * 7) * 2, 24 - p * 26, i % 2 ? ICE : PAPER); } },
+    wand(t) {
+      for (let i = 0; i < 5; i++) {
+        const at = t - 500 - i * 620; if (at < 0) continue;
+        const p = (at % 3100) / 3100, id = i + 9 * Math.floor(at / 3100), r = 2 + Math.floor(rand(id) * 3) + (p < 0.08 ? -1 : 0);
+        const x = 45 + (6 + p * (30 + rand(id + 3) * 34)) * Math.min(1, p * 5) + Math.sin(p * 9 + i) * 2, y = 44 - p * (24 + rand(id + 5) * 26);
+        if (p > 0.95) { for (let q = 0; q < 6; q++) px(x + Math.cos(q) * (r + 2), y + Math.sin(q) * (r + 2), 1, 1, PAPER); continue; }
+        ctx.globalAlpha = 0.25; px(x - r + 1, y - r + 1, r * 2 - 1, r * 2 - 1, "#cfe6f2"); ctx.globalAlpha = 1;
+        ring(x, y, r, i % 2 ? "#cfe6f2" : "#e9c4dd"); px(x - r / 2, y - r / 2, 1, 1, "#ffffff");
+      }
+    },
+    water(t) {
+      if (t > 350) for (let i = 0; i < 4; i++) { const p = (t / 420 + i / 4) % 1; px(45 + p * 6, 66 + p * p * 6, 1, 2, "#8fc7ea"); }
+      if (t > 2200) { const p = ((t - 2200) % 1500) / 900; if (p < 1) star(58, 52 - p * 3, Math.sin(p * Math.PI) * 2, GOLD); }
+    },
+    slump(t) { const p = (t % 3200) / 900; if (p < 1) for (let i = 0; i < 3; i++) px(60 + p * 9 + i * 3, 58 - i * (i % 2) * 2 - p * 2, 2, 2, PAPER); },     // a sigh
+    please(t) { [[14, 26, 0], [50, 24, 450]].forEach(([x, y, d]) => { const p = ((t + d) % 1500) / 900; if (p < 1) star(x, y, Math.sin(p * Math.PI) * 2, GOLD); }); },
+    /** The paper plane, once it has left her hand: a loop, then over her head and away. */
+    fly(t) {
+      const p = t / 2600; if (p >= 1) return;
+      const mix = (a, b, k) => a + (b - a) * k;
+      let x, y, left = true;
+      if (p < 0.3) { const a = p / 0.3 * Math.PI; x = -4 - Math.sin(a) * 9; y = mix(32, -5, (1 - Math.cos(a)) / 2); left = a < Math.PI / 2; }
+      else { const k = (p - 0.3) / 0.7; x = mix(-4, 124, k); y = -5 + Math.sin(k * 5) * 6 + k * k * 24; left = false; }
+      GLYPH.plane.forEach((r, j) => { for (let i = 0; i < 9; i++) if (r[i] === "1") px(x + (left ? i : 8 - i), y + j, 1, 1, j > 3 ? "#c9b8b0" : PAPER); });
+    },
+  };
+
   /** The finished note: she holds it up first, then it stays on the wall until the next task. */
   function pinned(t) {
     const mins = paper.seconds / 60, time = paper.seconds < 60 ? `${paper.seconds} SEC` : mins < 60 ? `${Math.round(mins)} MIN` : `${Math.floor(mins / 60)}H ${Math.round(mins % 60)}M`;
     const lines = [paper.files ? `${paper.files} FILE${paper.files === 1 ? "" : "S"}` : "ALL DONE", time], w = 37, h = 26, x = 69, k = pop(t, 320);
     const y = 22 - (1 - Math.min(1, k)) * 14;
     if (k < 0.15) return;
-    if (flipped) ctx.translate(62 - 2 * x - w, 0);
+    if (flipped) unflip(x, w);
     px(x + 1, y + 1, w, h, "rgba(20,8,30,0.45)"); px(x, y, w, h, "#f3dfa8"); px(x, y + h - 1, w, 1, "#d8bd7c"); px(x + 17, y - 1, 3, 3, ROSE); px(x + 17, y - 1, 1, 1, PAPER);
     glyph("tick", x + 3, y + 3, "#3f8f66"); write("DONE", x + 13, y + 4, "#3f8f66"); lines.forEach((l, i) => write(l, x + 3, y + 12 + i * 6, INK));
   }
@@ -289,7 +383,7 @@ export function createStage(ctx, atlas, states, poses = null) {
       for (let i = 0; i < 4; i++) { const h = 1 + Math.round((0.1 + loud) * 5 * Math.abs(Math.sin(now / 150 + i * 1.3))); px(-13 + i * 3, 28 - h, 1, h * 2 + 1, PAPER); }
     },
     talking(t, now) {
-      for (let i = 0; i < 4; i++) { const h = 1 + Math.round(loud * 5 * Math.abs(Math.sin(now / 130 + i * 1.5))); px(flipped ? -4 - i * 3 : 66 + i * 3, 34 - h, 1, h * 2 + 1, PAPER); }
+      for (let i = 0; i < 4; i++) { const h = 1 + Math.round(loud * 5 * Math.abs(Math.sin(now / 130 + i * 1.5))); px(66 + i * 3, 34 - h, 1, h * 2 + 1, PAPER); }
     },
     thinking(t, now) {
       if (card(65, 24, 17, 9, pop(t))) for (let i = 0; i < 3; i++) px(68 + i * 5, 27.5 - Math.max(0, Math.sin(now / 260 - i * 0.9)) * 1.5, 2, 2, PLUM);
@@ -315,29 +409,32 @@ export function createStage(ctx, atlas, states, poses = null) {
       if (card(66, 24, 11, 12, pop(t))) glyph("?", 69, 27, ROSE); },
     success(t) {
       if (paper) return;
-      if (card(66, 24, 13, 12, pop(t))) glyph("tick", 69, 27, "#3f8f66");
+      ctx.save(); if (card(66, 24, 13, 12, pop(t))) glyph("tick", 69, 27, "#3f8f66"); ctx.restore();
       [[-6, 12, 0], [-12, 24, 500]].forEach(([x, y, d]) => { const p = (t - d) / 900; if (p > 0 && p < 1) star(x, y, Math.sin(p * Math.PI) * 2, GOLD); });
     },
     error(t, now) {
-      if (card(66, 24, 7, 12, pop(t))) glyph("!", 69, 27, ROSE);
+      ctx.save(); if (card(66, 24, 7, 12, pop(t))) glyph("!", 69, 27, ROSE); ctx.restore();
       const y = 13 + ((now / 160) % 10); px(5, y, 1, 1, ICE); px(4, y + 1, 3, 2, ICE);
     },
     greeting(t) { [[68, 32, 200], [73, 24, 600]].forEach(([x, y, d]) => { const p = (t - d) / 900; if (p > 0 && p < 1) star(x, y - p * 4, Math.sin(p * Math.PI) * 2, GOLD); }); },
     sleeping(t, now) {
-      for (let i = 0; i < 2; i++) { const p = (now / 5200 + i / 2) % 1; ctx.globalAlpha = 0.8 * Math.sin(p * Math.PI); glyph("z", 60 + p * 12 + Math.sin(p * 7) * 1.5, 18 - p * 18, PAPER); }
+      if (poseName) return;                            // the nap has its own
+      for (let i = 0; i < 2; i++) { const p = (now / 5200 + i / 2) % 1; ctx.globalAlpha = 0.8 * Math.sin(p * Math.PI); sign("z", 60 + p * 12 + Math.sin(p * 7) * 1.5, 18 - p * 18, PAPER); }
       ctx.globalAlpha = 1;
     },
   };
 
   return {
     hearts(now) { heartsAt = now; },
+    /** She is being carried: how fast, in her own pixels a second. 0 lets her swing out. */
+    carried(speed) { tow = flipped ? -speed : speed; },
     refresh() { pixels = null; },                      // the atlas image has changed
     /**
      * next: state. frame: atlas frame. pose: index into POSES, or -1 for the state's own atlas row; row: another
      * state's atlas row to borrow. eyes: 1 half closed, 2 closed, 3 glancing aside. mouth: 0 to 3.
      * scene: false leaves out the room, for use over another page.
      */
-    draw({ next, frame, now, t, level, still, scene, side = "right", pose = -1, row = next, eyes = null, mouth = null, laptop = false, words = null, level3 = 0, hears = false, prop = null, note = null }) {
+    draw({ next, frame, now, t, level, still, scene, side = "right", pose = -1, row = next, eyes = null, mouth = null, laptop = false, words = null, level3 = 0, hears = false, prop = null, note = null, duck = 0, effect = null, effectT = 0 }) {
       const read = (img) => {
         const cv = document.createElement("canvas"); cv.width = img.naturalWidth; cv.height = img.naturalHeight;
         const g = cv.getContext("2d"); g.drawImage(img, 0, 0); return g.getImageData(0, 0, cv.width, cv.height).data;
@@ -351,17 +448,22 @@ export function createStage(ctx, atlas, states, poses = null) {
       if (shown !== picture) { if (picture) { before.set(image.data); heads.before = heads.now; changed = now; } picture = shown; }
       if (words?.verb !== say?.verb || words?.what !== say?.what) { say = words; sayAt = now; }
       if (note !== paper) { paper = note; paperAt = now; }
+      const name = pose >= 0 && extra ? POSES[pose] : "";
+      if (name !== poseName) { poseName = name; poseAt = now; }
       urgency = level3; inRoom = scene; flipped = side === "left";
       state = next; holding = row === "sipping" && frame > 0;
       const dt = clamp((now - last) / 1000, 0, 0.05); last = now;
       loud += (level - loud) * (level > loud ? 0.3 : 0.1);
       for (let i = 0; i < 3; i++) move(dt / 3, now, t, still);
+      if (poseName !== "lifted" || still) swing = vSwing = 0;
+      else for (let i = 0; i < 3; i++) { vSwing += ((clamp(-tow * 0.05, -16, 16) - swing) * 70 - vSwing * 3.2) * dt / 3; swing += vSwing * dt / 3; }
       const dissolve = still ? 1 : clamp((now - changed) / DISSOLVE);
       if (dissolve >= 1) settle(now, still);                                                 // hold still while dissolving
       if (state === "listening" && body.y > 2) eyes = 2;                                // eyes close as she nods
-      ctx.clearRect(0, 0, W, H);
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H);
+      if (flipped) ctx.setTransform(-1, 0, 0, 1, W, 0);
       if (scene && room.naturalWidth) paintRoom(now, dt, still);
-      paintHer({ frame, row: states.indexOf(row), pose, eyes, mouth, laptop, dissolve, prop, now }, scene);
+      paintHer({ frame, row: states.indexOf(row), pose, eyes, mouth, laptop, dissolve, prop, now, still, duck }, scene);
       if (scene && dark > 0.01) { ctx.globalAlpha = dark * 0.5; px(0, 0, W, H, "#160a22"); ctx.globalAlpha = 1; }   // lights out
       if (!still && now - heartsAt < 1500) for (let i = 0; i < 4; i++) {
         const p = (now - heartsAt - i * 170) / 1000;
@@ -369,8 +471,10 @@ export function createStage(ctx, atlas, states, poses = null) {
       }
       ctx.save(); ctx.translate(SX, SY);
       if (hears && !still && ["working", "reading", "thinking"].includes(state)) for (let i = 0; i < 4; i++) {        // she hears you, on the side away from the bubble
-        const h = 1 + Math.round((0.15 + loud) * 5 * Math.abs(Math.sin(now / 150 + i * 1.3))); px(flipped ? 66 + i * 3 : -13 + i * 3, 28 - h, 1, h * 2 + 1, PAPER);
+        const h = 1 + Math.round((0.15 + loud) * 5 * Math.abs(Math.sin(now / 150 + i * 1.3))); px(-13 + i * 3, 28 - h, 1, h * 2 + 1, PAPER);
       }
+      if (!still && poseName) WITH[poseName]?.(now - poseAt, now);
+      if (!still && effect) WITH[effect]?.(effectT, now);
       if (!still) FX[state]?.(t, now);
       else if (say && FX[state]) FX[state](1e6, sayAt + 1e6);                                // words still appear, without motion
       if (paper && !["asking", "working", "reading", "explaining", "thinking"].includes(state)) pinned(now - paperAt);

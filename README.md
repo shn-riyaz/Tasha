@@ -4,7 +4,7 @@
 
 <p align="center"><img src="docs/pet.gif" width="720" alt="Tasha sitting on the taskbar beside a code editor. She says what Claude is doing, asks for your OK, holds up a finished note, gets hearts when clicked, and is picked up and carried across the desktop"></p>
 
-Claude's desktop app does the talking. Tasha sits on your taskbar and acts it out: she nods while you speak, thinks, talks with her hands, and sips her coffee in between.
+Claude's desktop app does the talking. Tasha sits on your taskbar and acts it out: she nods while you speak, thinks, talks with her hands, and sips her coffee in between. When nothing is going on she finds something to do: music, a cookie, her cat, a paper plane, or a nap.
 
 She is useful too. She says what Claude is working on, hops when it needs your OK, and holds up a note when a task is done. File names stay on your PC.
 
@@ -24,7 +24,7 @@ You need Windows, [Node.js](https://nodejs.org), and the Claude desktop app with
 |---|---|
 | **Ctrl+Alt+T** | start a call in the session you used last, and again to end it |
 | **Ctrl+Alt+M**, **Ctrl+Alt+E** | mute, end the call |
-| Drag her | put her anywhere on the taskbar, on any screen |
+| Drag her | put her anywhere on the taskbar, on any screen; she faces the middle |
 | Click her | say hello |
 | Hover over her | mute and end call buttons |
 | Right-click her | size, hide file names, start with Windows, close |

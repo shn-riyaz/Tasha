@@ -24,8 +24,8 @@ During a call, move the mouse over her for **Mute** and **End call**. Without a 
 
 `desktop/` is a small Electron app that shows her on the taskbar, above your other windows. **Ctrl+Alt+T** starts it, or `npm start` in that folder.
 
-- Drag her anywhere, on any screen; she drops back onto the taskbar. Click her for a wave. Clicks beside her go through to what is behind.
-- Her bubble goes to the side with more room.
+- Drag her anywhere, on any screen; she swings as you carry her and drops back onto the taskbar. Shake her, or let her fall from high up, and she gets dizzy. Click her for a wave; keep clicking and she gets shy. Clicks beside her go through to what is behind.
+- On the right half of the screen she is mirrored, so she and her bubble face the middle. Words stay readable.
 - She steps out while an app fills her screen, such as a video, game or presentation, so a question from Claude waits until you leave it.
 - Right-click her, or her tray icon, for size, hiding file names, starting with Windows, and closing. Pointing at the tray icon tells you if Claude needs your OK.
 
@@ -53,7 +53,7 @@ A pixel companion for a voice conversation with Claude: 12 states, 4 frames each
 | State | Shown when |
 |---|---|
 | greeting | the session starts (`system/init`, first time only) |
-| idle, sleeping | nothing is happening; asleep after 90 s |
+| idle, sleeping | nothing is happening; asleep after 4 minutes on the desktop, 90 s in the preview |
 | listening | the microphone is open: `listen(true)` |
 | thinking | Claude is thinking or waiting for the model |
 | reading | Claude uses a read, search or fetch tool |
@@ -62,7 +62,7 @@ A pixel companion for a voice conversation with Claude: 12 states, 4 frames each
 | talking | speech is playing: `speak(true)`; explaining is one of her gestures |
 | success, error | the turn ends (`result`), or a tool is denied |
 
-- Gestures: `ACTS` in `public/companion.js` lists what she may do in each state, how long and how often. The 18 extra poses are in `public/sprites/poses-rose-hoodie.png`, made by `tools/poses.py`. An outfit without its own poses sheet uses fewer gestures.
+- Gestures: `ACTS` in `public/companion.js` lists what she may do in each state, how long and how often. `ROUTINES` are gestures with several steps, such as putting on headphones and dancing. What floats around her (notes, bubbles, hearts) is `WITH` in `public/stage.js`. The 36 extra poses are in `public/sprites/poses-rose-hoodie.png`, made by `tools/poses.py`. An outfit without its own poses sheet uses fewer gestures.
 - Coffee: every 25 to 55 seconds she may take a sip while idle, thinking or working (`SIP` in `public/companion.js`, poses added by `tools/sip.py`). Listening, talking or a question ends it at once. A new outfit needs its own sip poses in `tools/sip.py`; without them she just skips it.
 - Outfits: `OUTFITS` in `public/companion.js` lists them; the default is the rose hoodie. `pet.html?outfit=plum` shows the original top. To add one: have Gemini dress `art/source/poses-for-outfit.png`, save it as `art/source/poses-<name>.png`, run `python tools/dress.py <name>` and add it to `OUTFITS`.
 - `public/companion.js`: which state she is in, and the event mapping. Usage is at the top of the file.

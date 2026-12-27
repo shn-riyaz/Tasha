@@ -45,7 +45,7 @@
   <div class="grid" id="grid"></div>
 </main>
 <script type="module">
-import { createCompanion, STATES, ANIMATIONS, OUTFITS } from "./companion.js";
+import { createCompanion, STATES, ANIMATIONS, OUTFITS, ROUTINES } from "./companion.js";
 import { POSES } from "./stage.js";
 const $ = (id) => document.getElementById(id), tiles = {};
 const mark = (s) => { $("state").value = s; for (const k in tiles) tiles[k].setAttribute("aria-pressed", k === s); };
@@ -62,7 +62,7 @@ for (const s of STATES) {
   b.onclick = () => { stop(); $("log").textContent = `companion.set("${s}")`; c.set(s); };
 }
 for (const o in OUTFITS) $("outfit").add(new Option(o.replace("-", " "), o));
-for (const p of POSES) $("act").add(new Option(p, p));
+for (const p of [...Object.keys(ROUTINES), ...POSES]) $("act").add(new Option(p, p));
 $("act").onchange = (e) => { if (e.target.value) { stop(); c.act(e.target.value, 4000); } };
 const JOBS = {
   "reading a file": ["reading", { icon: "read", verb: "reading", what: "stage.js", plain: "a file" }], "searching": ["reading", { icon: "search", verb: "searching", what: "the code", plain: "the code" }],

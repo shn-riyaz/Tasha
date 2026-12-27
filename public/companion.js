@@ -13,7 +13,9 @@
  *   c.note({ files, seconds })   a finished task; she holds the note up, then pins it to the wall. null takes it down
  *   c.hearing(true)      you are speaking while she works
  *   c.discreet(true)     leave names out of the bubbles
- *   c.greet()            someone clicked her: a wave and hearts
+ *   c.greet()            someone clicked her: a wave and hearts; keep clicking for more
+ *   c.react("dizzy")     one gesture at once, whatever she is doing; null ends it
+ *   c.carried(speed)     how fast she is being dragged, so she can swing
  *   c.sip()              a sip of coffee now (she also takes one by herself every half minute or so)
  *   c.wear("plum")       change clothes; see OUTFITS
  */
@@ -56,12 +58,30 @@ const ACTS = {
   talking: { rest: [900, 2200], first: 700, chain: 0.55, acts: [["present", 1500, 2800, 3], ["both", 1300, 2600, 3], ["row:explaining", 1300, 2400, 2],
     ["clasp", 1600, 3200, 2], ["pinch", 1200, 2200, 2], ["heart", 1500, 2600, 1], ["shrug", 900, 1500, 1]] },
   idle: { rest: [5000, 11000], first: 4000, chain: 0.15, acts: [["chin", 5000, 9000, 3], ["write", 5000, 9000, 3], ["gaze", 4000, 7000, 2],
-    ["tuck", 1400, 2000, 2], ["stretch", 2200, 3000, 1], ["yawn", 1800, 2400, 1]] },
+    ["tuck", 1400, 2000, 2], ["stretch", 2200, 3000, 1], ["yawn", 1800, 2400, 1],
+    ["song", 0, 0, 2], ["cat", 7000, 11000, 2], ["cookie", 5000, 7000, 2], ["phone", 5000, 8000, 2], ["water", 4500, 6000, 1.5],
+    ["bubbles", 0, 0, 1.5], ["paperplane", 0, 0, 1.5], ["peek", 0, 0, 1.5], ["bored", 0, 0, 1], ["love", 1800, 2200, 0.5]] },
   listening: { rest: [6000, 12000], first: 5000, chain: 0, acts: [["cheek", 5000, 9000, 2], ["clasp", 4000, 8000, 2]] },
   thinking: { rest: [2500, 5000], first: 2500, chain: 0.5, acts: [["folded", 2500, 4500, 2], ["pen", 2500, 5000, 3], ["gaze", 2000, 3500, 1]] },
-  working: { rest: [4000, 8000], first: 3000, chain: 0, acts: [["pen", 2000, 3800, 3], ["gaze", 1800, 3000, 1], ["tuck", 1300, 1800, 1]] },
+  working: { rest: [4000, 8000], first: 3000, chain: 0, acts: [["pen", 2000, 3800, 3], ["gaze", 1800, 3000, 1], ["tuck", 1300, 1800, 1], ["headphones", 6000, 11000, 2]] },
+  asking: { rest: [4000, 7000], first: 5000, chain: 0, acts: [["please", 2600, 3600, 1]] },
   reading: { rest: [3000, 6000], first: 2500, chain: 0, acts: [["page", 750, 950, 1]] },
-  success: { rest: [1200, 1200], first: 0, chain: 0, acts: [["cheer", 2600, 2600, 1]], chance: 0.5 },
+  success: { rest: [1200, 1200], first: 0, chain: 0, acts: [["cheer", 2600, 2600, 2], ["dance", 2600, 2600, 1]], chance: 0.6 },
+};
+// Gestures with several steps: [pose or null for her resting pose, ms, effect from stage.js].
+export const ROUTINES = {
+  song: [["headphones", 1400], ["music", 3600], ["dance", 4200], ["music", 2600], ["headphones", 900]],
+  paperplane: [["plane", 1500], ["present", 1100, "fly"], [null, 1500, "fly"]],
+  bubbles: [["wand", 6500]],
+  peek: [[null, 3700]],
+  bored: [["slump", 5200], ["phone", 6500]],
+};
+// How far she has sunk behind the taskbar, in her own pixels: [ms, pixels].
+const DUCK = { peek: [[0, 0], [90, -3], [400, 80], [1000, 80], [1350, 37], [3050, 37], [3300, -5], [3450, 0]], enter: [[0, 80], [350, 80], [750, -6], [900, 2], [1000, 0]] };
+const ducked = (keys, t) => {
+  const i = keys.findIndex(([ms]) => ms > t); if (i < 1) return i ? 0 : keys[0][1];
+  const [a, from] = keys[i - 1], [b, to] = keys[i], k = (t - a) / (b - a);
+  return from + (to - from) * k * k * (3 - 2 * k);
 };
 // How the eyes behave in a pose: 1 half closed, 2 closed, 3 glancing aside. Others look at you and blink.
 // What she does with her hands for a kind of work: [pose, prop].
@@ -69,7 +89,8 @@ const HANDS = { search: ["pinch", "glass"], edit: ["write"], plan: ["write"] };
 const WORDS_MS = 900;           // shortest time a label stays, so quick steps can be read
 const KNOCK_MS = 15000, NEAR_MS = 45000, CALM_MS = 240000;     // waiting for your OK: she knocks, comes closer, then lets it be
 const NOTE_MS = 6000;           // how long she holds up the finished note
-const EYES = { write: 1, type: 1, page: 1, gaze: 3 };
+const EYES = { write: 1, type: 1, page: 1, gaze: 3, phone: 1, water: 1 };
+const DOZE_MS = 480000;         // asleep this long, she gets up again for a while
 const between = (a, b) => a + Math.random() * (b - a);
 const SIP = [[0, 420], [1, 650], [2, 1500], [1, 600], [2, 1100], [1, 900], [0, 420]];
 const SIP_MS = SIP.reduce((sum, [, ms]) => sum + ms, 0);
@@ -90,7 +111,7 @@ export function createCompanion(canvas, { outfit = "rose-hoodie",
   let loud = 0, measured = -1e9, greeted = false, afterSpeech = null, speaking = false;
   let side = "right";
   let raf = 0, lastStep = -1, sipFrom = null, nextSip = performance.now() + untilNextSip();
-  let act = null, lastAct = null, actUntil = 0, mouth = 0, mouthAt = 0, blinkAt = 2000, hasPoses = false;
+  let act = null, actAt = 0, reaction = null, pats = 0, patAt = -1e9, enterAt = null, lastAct = null, actUntil = 0, mouth = 0, mouthAt = 0, blinkAt = 2000, hasPoses = false;
 
   let working = null, wants = null, wantedAt = 0, wordsNow = null, wordsAt = -1e9, done = null, hideNames = false, hears = false;
   /** The label to show now. Each one stays long enough to read, so the shown one may lag behind the real one. */
@@ -107,6 +128,7 @@ export function createCompanion(canvas, { outfit = "rose-hoodie",
   function show(next, now) {
     pending = null;
     if (next === state) { if (ANIMATIONS[next].once) since = now; return; }
+    if (state === "sleeping" && now - since > 4000 && !["listening", "asking", "talking"].includes(next)) react("woke", 1700);
     state = next; since = now; lastStep = -1; act = null; actUntil = now + (ACTS[next]?.first ?? 0);
     canvas.setAttribute("aria-label", `Companion: ${state}`);
     onState(state);
@@ -151,6 +173,19 @@ export function createCompanion(canvas, { outfit = "rose-hoodie",
   const atlasHasSip = () => img.naturalHeight > STATES.length * 80;
   function sip() { if (SIP_FROM.has(state) && sipFrom === null && atlasHasSip()) sipFrom = performance.now(); }
 
+  function perform(name, now, ms) { sipFrom = null; act = lastAct = name; actAt = now; actUntil = now + (ROUTINES[name]?.reduce((sum, step) => sum + step[1], 0) ?? ms); }
+  /** Show one gesture at once, over whatever is going on. react(null) ends it. */
+  function react(name, ms = 2000) { reaction = name && hasPoses ? { name, until: performance.now() + ms } : null; if (reaction) sipFrom = null; }
+  /** Which step of a routine it is: { pose, effect, effectT }. */
+  function stepOf(steps, t) {
+    let from = 0, effectFrom = null;
+    for (const [pose, ms, effect = null] of steps) {
+      effectFrom = effect ? effectFrom ?? from : null;
+      if (t < from + ms) return { pose, effect, effectT: effect ? t - effectFrom : 0 };
+      from += ms;
+    }
+    return { pose: null, effect: null, effectT: 0 };
+  }
   /** Move on to the next gesture when the current one has run its time. */
   function choreograph(now) {
     const plan = ACTS[state];
@@ -160,7 +195,7 @@ export function createCompanion(canvas, { outfit = "rose-hoodie",
     if (rest) { act = null; actUntil = now + between(...plan.rest); return; }
     let pick = Math.random() * can.reduce((sum, a) => sum + a[3], 0);
     const [name, min, max] = can.find((a) => (pick -= a[3]) < 0) ?? can[0];
-    act = lastAct = name; actUntil = now + between(min, max);
+    perform(name, now, between(min, max));
   }
   /** The mouth follows the voice, but holds each shape long enough to read. */
   function mouthShape(now) {
@@ -182,6 +217,13 @@ export function createCompanion(canvas, { outfit = "rose-hoodie",
     return 0;
   }
   function draw(now) {
+    if (enterAt === null && img.complete && img.naturalWidth) enterAt = now;
+    const rise = scene || reduce.matches ? 0 : ducked(DUCK.enter, now - (enterAt ?? now));
+    if (reaction && now > reaction.until) reaction = null;
+    if (reaction) {
+      stage.draw({ next: state, frame: 0, row: "idle", pose: POSES.indexOf(reaction.name), eyes: null, words: words(now), note: done, now, t: now - since, level: 0, still: reduce.matches, scene, side });
+      return;
+    }
     if (sipFrom !== null) {
       stage.draw({ next: "sipping", frame: sipFrame(now), now, t: now - sipFrom, level: 0, still: false, scene, side, laptop: state === "working" });
       return;
@@ -189,7 +231,11 @@ export function createCompanion(canvas, { outfit = "rose-hoodie",
     const a = ANIMATIONS[state], t = now - since, still = reduce.matches;
     // Without a real voice level, talking gets a made-up one so she still moves like speech.
     const level = now - measured < 400 ? loud : a.mouth ? 0.35 + 0.35 * Math.abs(Math.sin(now / 170) * Math.sin(now / 610)) : state === "listening" ? 0.35 : 0;
-    const look = { hears, note: done, words: words(now), level3: urgency(now), next: state, frame: still ? 0 : a.seq[Math.floor(t / a.ms) % a.seq.length], now, t, level, still, scene, side };
+    const look = { hears, note: done, words: words(now), level3: urgency(now), duck: rise, next: state, frame: still ? 0 : a.seq[Math.floor(t / a.ms) % a.seq.length], now, t, level, still, scene, side };
+    if (state === "sleeping" && hasPoses) {              // she nods off by and by
+      look.pose = POSES.indexOf(!acting || still || t > 3600 ? "nap" : t < 1700 ? "yawn" : "slump");
+      stage.draw(look); return;
+    }
     const hands = !still && hasPoses && (state === "working" || state === "reading") ? HANDS[look.words?.icon] : null;
     if (hands) {
       look.pose = POSES.indexOf(hands[0]); look.prop = hands[1] ?? null; look.laptop = state === "working" && hands[0] !== "write";
@@ -200,9 +246,13 @@ export function createCompanion(canvas, { outfit = "rose-hoodie",
       if (state === "talking" && !act) look.row = "idle";     // the very face the gestures use, so nothing flickers
       if (act?.startsWith("row:")) { look.row = act.slice(4); look.frame = 0; }
       else if (act) {
-        look.pose = POSES.indexOf(act);
+        const step = ROUTINES[act] ? stepOf(ROUTINES[act], now - actAt) : { pose: act };
+        look.effect = step.effect; look.effectT = step.effectT;
+        look.pose = POSES.indexOf(step.pose);
+        if (!step.pose) look.frame = 0;
+        if (act === "peek" && !scene) look.duck = ducked(DUCK.peek, now - actAt);
         look.laptop = state === "working";
-        look.eyes = blinking(now) ? 2 : EYES[act] ?? null;
+        look.eyes = blinking(now) ? 2 : EYES[step.pose] ?? (act === "peek" && now - actAt > 1700 && now - actAt < 2500 ? 3 : null);
       }
     }
     stage.draw(look);
@@ -212,6 +262,7 @@ export function createCompanion(canvas, { outfit = "rose-hoodie",
     if (a.once && now - since > (state === "success" && done ? NOTE_MS : a.once)) show(base, now);
     else if (pending && now - since >= HOLD_MS) show(pending, now);
     else if (state === "idle" && now - since > sleepAfter) { base = "sleeping"; show("sleeping", now); }
+    else if (state === "sleeping" && acting && sleepAfter < Infinity && now - since > DOZE_MS) { base = "idle"; show("idle", now); }
     choreograph(now);
     if (sipFrom !== null) {
       if (!SIP_THROUGH.has(state) || now - sipFrom > SIP_MS) { sipFrom = null; nextSip = now + untilNextSip(); }
@@ -242,12 +293,23 @@ export function createCompanion(canvas, { outfit = "rose-hoodie",
     /** You are speaking while she works: small sound bars, and she carries on. */
     hearing(on) { hears = on; },
     discreet(on) { hideNames = on; },
-    /** Which side of her the bubbles go: "right" or "left". */
+    /** Which way she faces, and where her bubbles go: "right", or "left" for a mirrored picture. */
     facing(where) { side = where; },
     /** Someone clicked her: a wave and a few hearts, unless she is in the middle of something. */
-    greet() { stage.hearts(performance.now()); if (state === "sleeping") { base = "idle"; set("idle"); } if (state === "idle") { act = "row:greeting"; actUntil = performance.now() + 1500; } },
-    /** Try one gesture now: a name from POSES, or "row:<state>". For the preview. */
-    act: (name, ms = 3000) => { act = name; actUntil = performance.now() + ms; },
+    greet() {
+      const now = performance.now();
+      pats = now - patAt < 2500 ? pats + 1 : 1; patAt = now;
+      if (state === "sleeping") { base = "idle"; set("idle"); return; }
+      stage.hearts(now);
+      if (["asking", "listening", "talking"].includes(state)) return;
+      if (pats >= 6) { react("dizzy", 2600); pats = 0; }
+      else if (pats >= 2) react("shy", 2000);
+      else if (state === "idle") { if (hasPoses && Math.random() < 0.4) perform("love", now, 1900); else perform("row:greeting", now, 1500); }
+    },
+    react,
+    carried: (speed) => stage.carried(speed),
+    /** Try one gesture now: a name from POSES or ROUTINES, or "row:<state>". For the preview. */
+    act: (name, ms = 3000) => perform(name, performance.now(), ms),
     listen: (on) => set(on ? "listening" : "thinking"),
     level: (v) => { loud = Math.max(0, Math.min(1, v)); measured = performance.now(); },
     get state() { return state; },
