@@ -1,5 +1,5 @@
-# One key for everything. Press: start her server, open her window, start a voice call in the Claude app.
-# Press again during a call: end the call and close her window (the server then stops by itself).
+# One key for everything. Press: start Tasha on the desktop and start a voice call in the Claude app.
+# Press again during a call: end it. She stays where she is.
 # -DryRun does all of it except pressing the call button, so the microphone stays off.
 param([switch]$DryRun)
 $ErrorActionPreference = "Stop"
@@ -49,8 +49,6 @@ $end = Find-Control $button "End call"
 if ($end) {
   Write-Step "call is on: ending it"
   if (-not $DryRun) { Invoke-Control $end }
-  $her = [Win]::Companion()
-  if ($her -ne [IntPtr]::Zero) { [void][Win]::PostMessage($her, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
   Write-Step "done"; exit
 }
 
@@ -66,17 +64,11 @@ if (-not (Test-Server)) {
 }
 Write-Step "server is up"
 
-# ---- The desktop pet if it is installed, else her window. desktop\main.js remembers the view used last
+# ---- Tasha. Already there? Then this only makes her wave
 $electron = Join-Path $root "desktop\node_modules\electron\dist\electron.exe"
-$view = try { (Get-Content (Join-Path $root "desktop\view.json") -Raw -ErrorAction Stop | ConvertFrom-Json).view } catch { "pet" }
-if ($view -in "pet", "peek" -and (Test-Path $electron)) {
-  Start-Process $electron -ArgumentList "`"$root\desktop`""     # already running? then this only makes her show herself
-} elseif ([Win]::Companion() -eq [IntPtr]::Zero) {
-  $browser = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
-    "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" | Where-Object { Test-Path $_ } | Select-Object -First 1
-  if ($browser) { Start-Process $browser -ArgumentList "--app=http://localhost:$port", "--window-size=720,450" } else { Start-Process "http://localhost:$port" }
-}
-Write-Step "window is open"
+if (-not (Test-Path $electron)) { Stop-WithMessage "Tasha isn't installed yet. Run 'npm install' in the desktop folder once." }
+Start-Process $electron -ArgumentList "`"$root\desktop`""
+Write-Step "Tasha is up"
 
 # ---- The call, always in the same session
 $window = Get-ClaudeWindow

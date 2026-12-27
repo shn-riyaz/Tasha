@@ -1,6 +1,6 @@
 /**
  * Connects Claude's voice call to the companion. Run: node bridge/server.mjs
- *   GET  /live.html   the companion
+ *   GET  /pet.html    the companion, for the desktop app; GET / is the preview of all her animations
  *   GET  /events      its live feed (server-sent events): {state} and {level}
  *   POST /control     her own buttons: mute, end, start (only from her page)
  *   POST /hook        Claude Code hooks from .claude/settings.json
@@ -132,7 +132,7 @@ const server = http.createServer(async (req, res) => {
     });
     return;
   }
-  const file = path.join(PUBLIC, url.pathname === "/" ? "live.html" : path.normalize(decodeURIComponent(url.pathname)));
+  const file = path.join(PUBLIC, url.pathname === "/" ? "index.html" : path.normalize(decodeURIComponent(url.pathname)));
   const type = TYPES[path.extname(file)];
   if (!file.startsWith(PUBLIC + path.sep) || !type) { res.writeHead(404).end(); return; }
   try { const body = await readFile(file); res.writeHead(200, { "content-type": type, "cache-control": "no-cache" }).end(body); }

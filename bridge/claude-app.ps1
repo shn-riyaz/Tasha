@@ -6,14 +6,10 @@ using System; using System.Text; using System.Collections.Generic; using System.
 public static class Win {
   delegate bool Each(IntPtr h, IntPtr l);
   [DllImport("user32")] static extern bool EnumChildWindows(IntPtr p, Each f, IntPtr l);
-  [DllImport("user32")] static extern bool EnumWindows(Each f, IntPtr l);
   [DllImport("user32", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
-  [DllImport("user32", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
-  [DllImport("user32")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32")] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
   [DllImport("user32")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32")] public static extern bool ShowWindow(IntPtr h, int how);
-  [DllImport("user32")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   // The page areas of an Electron window. Asking for their accessibility object makes the app build its button list.
   public static List<IntPtr> Pages(IntPtr window) {
     var found = new List<IntPtr>();
@@ -23,15 +19,6 @@ public static class Win {
         IntPtr r; SendMessageTimeout(h, 0x3D, IntPtr.Zero, (IntPtr)1, 2, 500, out r); SendMessageTimeout(h, 0x3D, IntPtr.Zero, (IntPtr)(-4), 2, 500, out r);
         found.Add(h);
       }
-      return true;
-    }, IntPtr.Zero);
-    return found;
-  }
-  public static IntPtr Companion() {
-    IntPtr found = IntPtr.Zero;
-    EnumWindows((h, l) => {
-      var t = new StringBuilder(64); GetWindowText(h, t, 64); var c = new StringBuilder(64); GetClassName(h, c, 64);
-      if (IsWindowVisible(h) && (t.ToString() == "Companion" || t.ToString().StartsWith("Companion: ")) && c.ToString().StartsWith("Chrome_WidgetWin")) found = h;
       return true;
     }, IntPtr.Zero);
     return found;
