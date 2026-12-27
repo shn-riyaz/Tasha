@@ -337,7 +337,7 @@ export function createStage(ctx, atlas, states, poses = null) {
      * state's atlas row to borrow. eyes: 1 half closed, 2 closed, 3 glancing aside. mouth: 0 to 3.
      * scene: false leaves out the room, for use over another page.
      */
-    draw({ next, frame, now, t, level, still, scene, side = "right", pose = -1, row = next, eyes = null, mouth = null, laptop = false, words = null, level3 = 0, prop = null, note = null }) {
+    draw({ next, frame, now, t, level, still, scene, side = "right", pose = -1, row = next, eyes = null, mouth = null, laptop = false, words = null, level3 = 0, hears = false, prop = null, note = null }) {
       const read = (img) => {
         const cv = document.createElement("canvas"); cv.width = img.naturalWidth; cv.height = img.naturalHeight;
         const g = cv.getContext("2d"); g.drawImage(img, 0, 0); return g.getImageData(0, 0, cv.width, cv.height).data;
@@ -368,6 +368,9 @@ export function createStage(ctx, atlas, states, poses = null) {
         if (p > 0 && p < 1) { ctx.globalAlpha = Math.min(1, (1 - p) * 2.5); glyph("heart", SX + 6 + i * 14 + Math.sin(p * 6 + i) * 2, SY + 10 - p * 16 - (i % 2) * 4, i % 2 ? ROSE : "#f08ab4"); ctx.globalAlpha = 1; }
       }
       ctx.save(); ctx.translate(SX, SY);
+      if (hears && !still && ["working", "reading", "thinking"].includes(state)) for (let i = 0; i < 4; i++) {        // she hears you, on the side away from the bubble
+        const h = 1 + Math.round((0.15 + loud) * 5 * Math.abs(Math.sin(now / 150 + i * 1.3))); px(flipped ? 66 + i * 3 : -13 + i * 3, 28 - h, 1, h * 2 + 1, PAPER);
+      }
       if (!still) FX[state]?.(t, now);
       else if (say && FX[state]) FX[state](1e6, sayAt + 1e6);                                // words still appear, without motion
       if (paper && !["asking", "working", "reading", "explaining", "thinking"].includes(state)) pinned(now - paperAt);

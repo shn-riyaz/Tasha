@@ -4,9 +4,9 @@ A pixel character that acts out a voice call with Claude. Claude's desktop app h
 
 ## Use it
 
-Press **Ctrl+Alt+T** (or double-click *Talk to Tasha* on the desktop). It starts her server, brings her up on the desktop and presses **Talk to Claude** in the companion's own session. Press it again to end the call; she stays where she is.
+Press **Ctrl+Alt+T** (or double-click *Talk to Tasha* on the desktop). It starts her server, brings her up on the desktop and presses **Talk to Claude** in the session you used last. Press it again to end the call; she stays where she is.
 
-- Every call goes to the same session, the one linked in `bridge/session.txt`, so the conversation carries on. The script opens it wherever the app happens to be. `session.txt` is yours alone and not in git: copy `bridge/session.example.txt` to it and paste your link. To use another session, change the link; it should be a session in this folder, for the work animations.
+- The call goes to the Code session on screen. If none is, the script opens the one you looked at most recently, which the Claude app notes in its own session files. It reads only that time, the id, and whether the session is archived.
 - Set it up, or change the keys: `powershell -ExecutionPolicy Bypass -File bridge\install-hotkey.ps1 -Keys "Ctrl+Alt+T"`.
 - `bridge/toggle.ps1` finds the app's buttons by name ("Talk to Claude", "End call"), so a renamed button or a non-English app needs a change there. Its log is `%TEMP%\companion-toggle.log`.
 
@@ -32,7 +32,7 @@ During a call, move the mouse over her for **Mute** and **End call**. Without a 
 She follows two things:
 
 - **Sound**, from Windows' own per-app volume meters (`bridge/AudioMeter.cs`). They show how loud the Claude app is and whether it has the microphone open. Nothing is recorded.
-- **Work**, from the Claude Code hooks in `.claude/settings.json`: what it is doing, permission requests, finished or failed.
+- **Work**, from Claude Code hooks in your global settings (`node bridge/hooks.mjs install`, or `remove`), so it covers every project: what it is doing, permission requests, finished or failed.
 
 What she tells you:
 
@@ -42,9 +42,9 @@ What she tells you:
 
 **Privacy.** `bridge/describe.mjs` decides what may be shown: file names without their folders, website names, and Claude's one-line description of a command. The command itself, file contents, prompts and replies are dropped at once. Names stay in memory on this PC; nothing is saved or sent. Right-click her to hide them when you share your screen.
 
-A call in the Chat tab works too, but only by sound: hooks exist only in Code sessions opened in this folder.
-`bridge/conductor.mjs` turns both into her states. Test it with `node --test bridge/conductor.test.mjs bridge/describe.test.mjs`.
-Settings: `COMPANION_PORT` (also change the address in `.claude/settings.json`), `COMPANION_APP` (process to follow, default `Claude`).
+A call in the Chat tab works too, but only by sound: hooks exist only in Code sessions. With several sessions at work she shows the one that did something last, and asks their questions one after the other. While Claude works she carries on through background noise; a second and a half of clear speech turns her to you.
+`bridge/conductor.mjs` turns both into her states. Test it with `node --test bridge/*.test.mjs`.
+Settings: `COMPANION_PORT` (then run `hooks.mjs install` again), `COMPANION_APP` (process to follow, default `Claude`).
 
 ## Animations
 

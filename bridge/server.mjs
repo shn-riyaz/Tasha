@@ -3,7 +3,7 @@
  *   GET  /pet.html    the companion, for the desktop app; GET / is the preview of all her animations
  *   GET  /events      its live feed (server-sent events): {state} and {level}
  *   POST /control     her own buttons: mute, end, start (only from her page)
- *   POST /hook        Claude Code hooks from .claude/settings.json
+ *   POST /hook        Claude Code hooks, installed by hooks.mjs
  * From hooks it keeps event and tool names, file names, and Claude's one-line description of a command (describe.mjs).
  * They stay in memory on this PC, are shown only on her page, and are never written down or sent anywhere. Prompts,
  * replies, commands and file contents are dropped at once. Listens on this PC only.
@@ -28,6 +28,7 @@ const AUTOSTOP = process.env.COMPANION_AUTOSTOP === "1";   // started by the key
 
 const pages = new Set();
 let meter = null, meterOk = false, levels = { mic: 0, speaker: 0 };
+let watching = null;                                      // the session whose command waits for your OK
 let full = null;                                          // a screen that some app fills completely
 let call = { on: false, muted: false }, controls = null, byWindows = false, micOpen = false;
 const send = (msg) => { for (const res of pages) res.write(`data: ${JSON.stringify(msg)}\n\n`); };
@@ -47,7 +48,7 @@ function startMeter() {
     }
     const screen = /^full (none|(-?\d+) (-?\d+))$/.exec(line.trim());
     if (screen) { send({ full: full = screen[2] ? { x: Number(screen[2]), y: Number(screen[3]) } : null }); return; }
-    if (line.trim() === "ran") { conductor.allowed(performance.now()); return; }
+    if (line.trim() === "ran") { conductor.allowed(performance.now(), watching); return; }
     const m = /^([01]) ([\d.]+) ([\d.]+)$/.exec(line.trim());
     if (!m) return;
     if (!meterOk) { meterOk = true; send({ meter: true }); }
@@ -107,7 +108,7 @@ const server = http.createServer(async (req, res) => {
       if (!name) return;
       const tool = e.tool_name, call = /^(PreToolUse|PermissionRequest)$/.test(name);
       conductor.hook({ name, tool, sub: Boolean(e.agent_id), session: e.session_id, say: call ? describe(tool, e.tool_input) : null, file: changedFile(tool, e.tool_input) }, performance.now());
-      if (name === "PermissionRequest" && /^(Bash|PowerShell)$/.test(tool)) meter?.stdin.write(`watch ${port}\n`);
+      if (name === "PermissionRequest" && /^(Bash|PowerShell)$/.test(tool)) { watching = e.session_id; meter?.stdin.write(`watch ${port}\n`); }
     } catch { /* oversized or not JSON: skip it */ }
     return;
   }

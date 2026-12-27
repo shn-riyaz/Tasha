@@ -81,3 +81,26 @@ test("another session in the folder does not answer for this one", () => {
   for (const name of ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"]) r.hook(name, { tool: "Bash", session: "b" });
   assert.equal(r.c.state, "asking"); r.hook("PostToolUse", { tool: "Bash", session: "a" }); assert.notEqual(r.c.state, "asking");
 });
+
+/** Like talk(), with an open microphone. */
+function inCall() { const r = talk(); let at = 1e6; return { ...r, noise(ms, mic) { for (let t = 0; t < ms; t += 50) { at += 50; r.c.audio(true, mic, 0, at); } }, hook(name, o = {}) { r.c.hook({ name, ...o }, at); } }; }
+test("a cough or typing does not take her off her work, but shows she hears", () => {
+  const r = inCall(); r.noise(1000, 0.005); r.hook("UserPromptSubmit"); r.hook("PreToolUse", { tool: "Bash", say: SAY }); r.noise(500, 0.005); r.out.length = 0;
+  r.noise(700, 0.08); assert.equal(r.c.state, "working"); assert.equal(r.last("hearing"), true); r.noise(1000, 0.005); assert.equal(r.last("hearing"), false); assert.deepEqual(r.states(), []);
+});
+test("clear speech does turn her to you, and then she goes back to work", () => {
+  const r = inCall(); r.noise(1000, 0.005); r.hook("UserPromptSubmit"); r.hook("PreToolUse", { tool: "Bash", say: SAY }); r.noise(500, 0.005); r.out.length = 0;
+  r.noise(2500, 0.2); assert.equal(r.c.state, "listening"); r.noise(1000, 0.005); assert.equal(r.c.state, "working");
+});
+test("one session finishing leaves the other at work", () => {
+  const r = talk(); for (const session of ["a", "b"]) { r.hook("UserPromptSubmit", { session }); r.hook("PreToolUse", { tool: "Bash", say: { ...SAY, what: session }, session }); }
+  r.wait(500); assert.equal(r.last("doing").what, "b"); r.hook("Stop", { session: "b" }); r.wait(200); assert.equal(r.c.state, "working"); assert.equal(r.last("doing").what, "a"); assert.ok(r.states().includes("success"));
+});
+test("questions from two sessions are asked one after the other", () => {
+  const r = talk(); r.hook("PermissionRequest", { tool: "Bash", say: { ...SAY, what: "a" }, session: "a" }); r.wait(500); r.hook("PermissionRequest", { tool: "Bash", say: { ...SAY, what: "b" }, session: "b" }); r.wait(1500);
+  assert.equal(r.last("ask").what, "a"); r.hook("PostToolUse", { tool: "Bash", session: "a" }); assert.equal(r.last("ask").what, "b"); r.hook("Stop", { session: "b" }); assert.equal(r.last("ask"), null);
+});
+test("a session that was interrupted is forgotten in the end", () => { const r = talk(); r.hook("UserPromptSubmit"); r.wait(1000); assert.equal(r.c.state, "thinking"); r.wait(181000); assert.equal(r.c.state, "idle"); });
+test("a session that is only thinking does not cover one that is working", () => {
+  const r = talk(); r.hook("UserPromptSubmit", { session: "a" }); r.hook("PreToolUse", { tool: "Bash", say: SAY, session: "a" }); r.hook("UserPromptSubmit", { session: "b" }); r.wait(300); assert.equal(r.c.state, "working");
+});

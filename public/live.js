@@ -37,6 +37,7 @@ feed.onmessage = (e) => {
   dispatchEvent(new CustomEvent("tasha", { detail: m }));                                // pet.js follows along
   if (m.call) { call = m.call; done(); }
   if (m.problem) { say(m.problem); done(); }
+  if ("hearing" in m) c.hearing(m.hearing);
   if ("doing" in m) c.doing(m.doing);
   if ("ask" in m) { c.asking(m.ask); waiting = m.ask; }
   if ("note" in m) { c.note(m.note); finished = m.note; }

@@ -13,9 +13,8 @@ She is useful too. She says what Claude is working on, hops when it needs your O
 You need Windows, [Node.js](https://nodejs.org), and the Claude desktop app with **Talk to Claude** in its Code tab.
 
 1. Clone this repo, then run `npm install` in its `desktop` folder (about 370 MB, mostly Electron).
-2. Open the repo as a Code session in the Claude app.
-3. Copy `bridge/session.example.txt` to `bridge/session.txt` and paste that session's link into it. Ask Claude in the session for "the link that opens this session".
-4. Add the shortcut:
+2. Connect her to Claude Code: `node bridge/hooks.mjs install`. This adds her to your global Claude settings, so she follows all your projects. `remove` takes her out again.
+3. Add the shortcut:
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File bridge\install-hotkey.ps1
@@ -23,7 +22,7 @@ You need Windows, [Node.js](https://nodejs.org), and the Claude desktop app with
 
 | | |
 |---|---|
-| **Ctrl+Alt+T** | start a call, and again to end it |
+| **Ctrl+Alt+T** | start a call in the session you used last, and again to end it |
 | **Ctrl+Alt+M**, **Ctrl+Alt+E** | mute, end the call |
 | Drag her | put her anywhere on the taskbar, on any screen |
 | Click her | say hello |

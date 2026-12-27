@@ -1,5 +1,3 @@
-# The link to your own Claude session
-bridge/session.txt
 .claude/settings.local.json
 
 __pycache__/

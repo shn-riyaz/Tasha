@@ -22,28 +22,6 @@ function Wait-Control($type, $name, $seconds) {
   $until = (Get-Date).AddSeconds($seconds)
   do { $e = Find-Control $type $name; if ($e) { return $e }; Start-Sleep -Milliseconds 250 } while ((Get-Date) -lt $until)
 }
-# Every call belongs to one session, so the conversation carries on. Its link is in session.txt.
-$sessionFile = Join-Path $PSScriptRoot "session.txt"
-if (-not (Test-Path $sessionFile)) { Stop-WithMessage "Copy bridge\session.example.txt to bridge\session.txt and paste the link of your Claude Code session." }
-$link = "$(Get-Content $sessionFile -TotalCount 1)".Trim()
-if ($link -notmatch '^claude://claude\.ai/[\w/-]+/(local_[\w-]+)$') { Stop-WithMessage "bridge\session.txt doesn't hold a session link." }
-$sessionId = $Matches[1]
-function Test-Session {
-  $window = Get-ClaudeWindow
-  if (-not $window) { return $false }
-  $document = New-Object Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, [Windows.Automation.ControlType]::Document)
-  foreach ($page in [Win]::Pages($window)) {
-    try {
-      foreach ($d in $UIA::FromHandle($page).FindAll("Subtree", $document)) {
-        $value = $null
-        if ($d.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$value) -and $value.Current.Value -like "https://claude.ai/*$sessionId*") { return $true }
-      }
-    } catch { }
-  }
-  return $false
-}
-
-
 # ---- In a call already? Then this press ends it.
 $end = Find-Control $button "End call"
 if ($end) {
@@ -70,24 +48,43 @@ if (-not (Test-Path $electron)) { Stop-WithMessage "Tasha isn't installed yet. R
 Start-Process $electron -ArgumentList "`"$root\desktop`""
 Write-Step "Tasha is up"
 
-# ---- The call, always in the same session
-$window = Get-ClaudeWindow
-if ($window -and [Win]::IsIconic($window)) { [void][Win]::ShowWindow($window, 9) }
-$there = $false
-for ($i = 0; $i -lt 4 -and -not $there; $i++) { $there = Test-Session; if (-not $there -and $window) { Start-Sleep -Milliseconds 250 } }
-if (-not $there) {
-  Write-Step "opening the companion session"
-  Start-Process $link                                        # starts the app too, if it was closed
-  $until = (Get-Date).AddSeconds(45); $again = (Get-Date).AddSeconds(15)
-  while (-not ($there = Test-Session) -and (Get-Date) -lt $until) {
-    Start-Sleep -Milliseconds 300
-    if ((Get-Date) -gt $again) { Start-Process $link; $again = $until }   # a link sent while the app was still loading can get lost
+# ---- The call goes to the session you used last: the one on screen, or else the one you looked at most recently
+# The app notes when each session was last in view, in one small file per session. Only that time, the id and whether
+# it is archived are read. The folder differs by how the app was installed, and by who is asking.
+function Get-LastSession {
+  $places = "$env:LOCALAPPDATA\Claude-Data\*", "$env:APPDATA\Claude", "$env:LOCALAPPDATA\Packages\Claude_*\LocalCache\Local\Claude-Data\*", "$env:LOCALAPPDATA\Packages\Claude_*\LocalCache\Roaming\Claude"
+  $files = foreach ($place in $places) { Get-ChildItem "$place\claude-code-sessions\*\*\local_*.json" -ErrorAction SilentlyContinue }
+  $best = 0; $id = $null
+  foreach ($file in $files | Sort-Object LastWriteTime -Descending | Select-Object -First 25) {
+    try { $text = [IO.File]::ReadAllText($file.FullName) } catch { continue }
+    if ($text -match '"isArchived"\s*:\s*true' -or $text -notmatch '"lastFocusedAt"\s*:\s*(\d+)') { continue }
+    $seen = [long]$Matches[1]
+    if ($seen -gt $best) { $best = $seen; $id = $file.BaseName }
   }
-  if (-not $there) { Stop-WithMessage "The companion session didn't open. If it was archived or deleted, put another session's link in bridge\session.txt." }
+  return $id
 }
-Write-Step "companion session is showing"
-$talk = Wait-Control $button "Talk to Claude" 15
-if (-not $talk) { Stop-WithMessage "Couldn't find the Talk to Claude button in the companion session." }
+$window = Get-ClaudeWindow
+if (-not $window) {
+  Write-Step "starting the Claude app"
+  Start-Process "claude://"
+  for ($i = 0; $i -lt 150 -and -not (Get-ClaudeWindow); $i++) { Start-Sleep -Milliseconds 300 }
+  $window = Get-ClaudeWindow
+  if (-not $window) { Stop-WithMessage "The Claude app didn't open. Open it, then press the keys again." }
+  Start-Sleep -Seconds 2
+}
+if ([Win]::IsIconic($window)) { [void][Win]::ShowWindow($window, 9); Start-Sleep -Milliseconds 400 }
+
+$talk = Wait-Control $button "Talk to Claude" 1.5
+if ($talk) { Write-Step "using the session on screen" }
+else {
+  $last = Get-LastSession
+  if ($last) { Write-Step "opening the session used last"; Start-Process "claude://claude.ai/epitaxy/$last"; $talk = Wait-Control $button "Talk to Claude" 15 }
+}
+if (-not $talk) {                                            # no luck: the Code tab shows whatever was open there
+  $code = Find-Control ([Windows.Automation.ControlType]::RadioButton) "Code"
+  if ($code) { Write-Step "switching to the Code tab"; Invoke-Control $code; $talk = Wait-Control $button "Talk to Claude" 6 }
+}
+if (-not $talk) { Stop-WithMessage "Open a Code session in the Claude app, then press the keys again." }
 Write-Step "found Talk to Claude"
 if ($DryRun) { Write-Step "dry run: not pressing it"; exit }
 Invoke-Control $talk
